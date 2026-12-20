@@ -1,0 +1,64 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Waveshare ESP32-S3-Touch-AMOLED-2.16 + Lichuang Szpi software features.
+#
+# Layered on devices/sdkconfig.muse and the stock board overlay
+# devices/sdkconfig.muse-waveshare-s3-216 (esp32s3, 16 MB quad flash, 8 MB
+# octal PSRAM, CO5300 480x480 AMOLED, CST9220 touch, ES8311/ES7210 audio,
+# AXP2101 PMU). Keep the stock model id/name, board selection, pins and
+# power settings in that overlay; this file only adds shared-layer features
+# ported from the Lichuang Szpi profile.
+#
+# Build: tools/muse/board.sh build s3-216-lc
+# Load last, after sdkconfig.muse and sdkconfig.muse-waveshare-s3-216.
+
+# Chinese captions fall back to Unifont's CJK (about 1.2 MB in flash) instead
+# of showing boxes.
+CONFIG_MUSE_CJK_FONT=y
+CONFIG_MUSE_CJK_FONT_NOTO=y
+# Live voice calls with Muse (experimental), as on Lichuang.
+CONFIG_MUSE_REALTIME_VOICE=y
+# Offline Chinese TTS (ESP-SR + the dedicated 3 MiB voice_data partition).
+# Volcano credentials are entered on the device and stored only in NVS.
+CONFIG_MUSE_TTS_LOCAL=y
+
+# Home page: clock, date, Shanghai weather + air quality (Open-Meteo, no key).
+CONFIG_MUSE_HOME_PAGE=y
+CONFIG_MUSE_HOME_CITY="上海"
+CONFIG_MUSE_HOME_LAT="31.2304"
+CONFIG_MUSE_HOME_LON="121.4737"
+
+# Komari server-status page; the panel URL is set in Settings and stored in
+# NVS, so the profile ships it empty.
+CONFIG_MUSE_KOMARI_PAGE=y
+CONFIG_MUSE_KOMARI_URL=""
+
+# Xiaozhi voice-agent page; the OTA URL defaults to the official service and
+# can be pointed at a self-hosted server from Settings.
+CONFIG_MUSE_XIAOZHI_PAGE=y
+
+# Internal RAM is the tightest resource on the 2.16 (see waveshare-s3-216.md:
+# free internal memory dipped to about 6 KB while Wi-Fi joined). Push what can
+# live in PSRAM out, as the Lichuang profile does, then measure on hardware.
+CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+CONFIG_HOMEHUB_SETUP_TASKS_IN_PSRAM=y
+CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM=y
+
+# 16 MB flash with a 3 MiB voice_data partition for the xiaole corpus.
+# Keeps the stock dual-OTA app slots; see partitions_muse_waveshare_s3_216_lc.csv.
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_muse_waveshare_s3_216_lc.csv"

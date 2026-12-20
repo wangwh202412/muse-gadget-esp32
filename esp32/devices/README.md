@@ -998,6 +998,12 @@ integrated.
 See [2.16 setup](waveshare-s3-216.md) for pins, the factory firmware backup,
 and the hardware verification checklist.
 
+The `s3-216-lc` profile (`sdkconfig.muse-waveshare-s3-216-lichuang`) layers the
+Lichuang Szpi software features on the same hardware: offline `xiaole` TTS,
+optional Volcano TTS, Home/Komari/Xiaozhi pages, CJK font, and a 3 MiB
+`voice_data` partition while keeping dual OTA. See
+[2.16 Lichuang features](waveshare-s3-216-lichuang.md).
+
 ## Waveshare ESP32-S3-Touch-AMOLED-2.06
 
 The S3 version of the 2.06-inch watch. Unlike the C6 version it has PSRAM, so
@@ -1142,6 +1148,7 @@ board's overlays, in order:
 | Waveshare S3 1.85B | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-waveshare-s3-185b`](sdkconfig.muse-waveshare-s3-185b) | `tools/muse/board.sh build 185b` |
 | Waveshare S3 1.85C | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-waveshare-s3-185c`](sdkconfig.muse-waveshare-s3-185c) | `tools/muse/board.sh build 185c` |
 | Waveshare S3 2.16 | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-waveshare-s3-216`](sdkconfig.muse-waveshare-s3-216) | `tools/muse/board.sh build s3-216` |
+| Waveshare S3 2.16 + Lichuang features | `esp32s3` | [`devices/sdkconfig.muse-waveshare-s3-216`](sdkconfig.muse-waveshare-s3-216), [`devices/sdkconfig.muse-waveshare-s3-216-lichuang`](sdkconfig.muse-waveshare-s3-216-lichuang) | `tools/muse/board.sh build s3-216-lc` |
 | Waveshare S3 1.46 | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-waveshare-s3-146`](sdkconfig.muse-waveshare-s3-146) | `tools/muse/board.sh build 146` |
 | Waveshare S3 1.43 | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-waveshare-s3-143`](sdkconfig.muse-waveshare-s3-143) | `tools/muse/board.sh build 143` |
 | LilyGO 1.75 AMOLED | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-lilygo-s3-amoled-175`](sdkconfig.muse-lilygo-s3-amoled-175) | `tools/muse/board.sh build lilygo175` |
