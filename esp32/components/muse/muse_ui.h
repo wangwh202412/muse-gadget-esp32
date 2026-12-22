@@ -161,6 +161,9 @@ int muse_ui_rotation(void);
 /* Bench-only, from any task: select the touch tile without pretending a/s
  * are touch-menu navigation. No effect on non-touch boards. */
 void muse_ui_bench_page(bool settings);
+/* Bench-only: select one of the tileview pages by name (home, komari,
+ * xiaozhi, face) so a screenshot can be taken without touch input. */
+void muse_ui_bench_tile(int page);
 /* Display-only demo name for privacy-safe screenshots; no provisioning changes. */
 void muse_ui_bench_demo(bool enabled);
 #endif

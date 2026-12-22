@@ -1345,21 +1345,31 @@ void muse_xiaozhi_build(lv_obj_t *tile)
     lv_obj_set_style_bg_color(tile, lv_color_hex(COL_BG), 0);
     lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
 
+    /* The 320x240 layout is the Lichuang reference. On larger tiles
+     * (the 2.16's 480x480 AMOLED) stretch the text columns to fill
+     * the screen instead of leaving them in the top-left corner. */
+    int W = lv_obj_get_width(tile);
+    int H = lv_obj_get_height(tile);
+    bool big = W >= 480 && H >= 480;
+    int edge = big ? 16 : 12;
+    int col_w = big ? W - 2 * edge : 296;
+
     lv_obj_t *content = lv_obj_create(tile);
     lv_obj_remove_style_all(content);
-    lv_obj_set_size(content, 320, 240);
+    lv_obj_set_size(content, big ? W : 320, big ? H : 240);
     lv_obj_set_pos(content, 0, 0);
     lv_obj_remove_flag(content, LV_OBJ_FLAG_SCROLLABLE);
     /* Presses must reach the tile, where the UI's volume-swipe
      * handler lives; this page has no tap controls of its own. */
     lv_obj_remove_flag(content, LV_OBJ_FLAG_CLICKABLE);
 
-    set_cjk(mk_label(content, &lv_font_montserrat_20, COL_TEXT, 12, 10),
+    set_cjk(mk_label(content, &lv_font_montserrat_20, COL_TEXT, edge,
+                     big ? 16 : 10),
             "小智", &lv_font_montserrat_20);
 
     s_dot = lv_obj_create(content);
     lv_obj_remove_style_all(s_dot);
-    lv_obj_set_pos(s_dot, 12, 46);
+    lv_obj_set_pos(s_dot, edge, big ? 58 : 46);
     lv_obj_set_size(s_dot, 10, 10);
     lv_obj_set_style_bg_color(s_dot, lv_color_hex(COL_GREY), 0);
     lv_obj_set_style_bg_opa(s_dot, LV_OPA_COVER, 0);
@@ -1367,20 +1377,20 @@ void muse_xiaozhi_build(lv_obj_t *tile)
     lv_obj_remove_flag(s_dot, LV_OBJ_FLAG_CLICKABLE |
                        LV_OBJ_FLAG_SCROLLABLE);
     s_status_lbl = mk_label(content, &lv_font_montserrat_14, COL_DIM,
-                            28, 42);
+                            big ? edge + 16 : 28, big ? 52 : 42);
 
     s_stt_lbl = mk_label(content, &lv_font_montserrat_14, COL_TEXT,
-                         12, 70);
-    lv_obj_set_width(s_stt_lbl, 296);
-    lv_obj_set_height(s_stt_lbl, 36);
+                         edge, big ? 84 : 70);
+    lv_obj_set_width(s_stt_lbl, col_w);
+    lv_obj_set_height(s_stt_lbl, big ? 48 : 36);
     lv_label_set_long_mode(s_stt_lbl, LV_LABEL_LONG_MODE_WRAP);
     s_reply_lbl = mk_label(content, &lv_font_montserrat_14, COL_TEXT,
-                           12, 110);
-    lv_obj_set_width(s_reply_lbl, 296);
-    lv_obj_set_height(s_reply_lbl, 80);
+                           edge, big ? 136 : 110);
+    lv_obj_set_width(s_reply_lbl, col_w);
+    lv_obj_set_height(s_reply_lbl, big ? 180 : 80);
     lv_label_set_long_mode(s_reply_lbl, LV_LABEL_LONG_MODE_WRAP);
     s_hint_lbl = mk_label(content, &lv_font_montserrat_14, COL_DIM,
-                          12, 206);
+                          edge, big ? 400 : 206);
 
     s_cmdq = xQueueCreate(4, sizeof(cmd_t));
     s_playq = xQueueCreate(PLAYQ_LEN, sizeof(pkt_t *));

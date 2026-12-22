@@ -155,7 +155,7 @@ static void layout_status_icons(void)
     int pitch = 22;
     int end = lv_obj_get_x(s_time_lbl) - 8;
     int start = end - STAT_N * pitch;
-    int city_end = 12 + lv_obj_get_width(s_city_lbl) + 6;
+    int city_end = lv_obj_get_x(s_city_lbl) + lv_obj_get_width(s_city_lbl) + 6;
     if (start < city_end) {
         pitch = (end - city_end) / STAT_N;
         if (pitch < STAT_ICON_PX) pitch = STAT_ICON_PX;
@@ -729,16 +729,27 @@ void muse_home_build(lv_obj_t *tile)
     lv_obj_set_scrollbar_mode(tile, LV_SCROLLBAR_MODE_OFF);
     lv_obj_remove_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
 
+    /* The 320x240 layout is the Lichuang reference. On larger tiles
+     * (the 2.16's 480x480 AMOLED) stretch the same panels to fill the
+     * screen instead of leaving the page in the top-left corner. */
+    int W = lv_obj_get_width(tile);
+    int H = lv_obj_get_height(tile);
+    bool big = W >= 480 && H >= 480;
+    int edge = big ? 16 : 12;
+
     /* Top bar: city and date on the left, the clock on the right.
      * City/date y are initial values; the 1 s tick centers the city
      * on the clock's centerline (see layout_status_icons). */
-    s_city_lbl = mk_label(tile, &lv_font_montserrat_20, COL_TEXT, 12, 11);
+    s_city_lbl = mk_label(tile, &lv_font_montserrat_20, COL_TEXT, edge,
+                          big ? 14 : 11);
     set_cjk(s_city_lbl, CITIES[s_city_idx].zh, &lv_font_montserrat_20);
-    s_date_lbl = mk_label(tile, &lv_font_montserrat_14, COL_DIM, 12, 38);
+    s_date_lbl = mk_label(tile, &lv_font_montserrat_14, COL_DIM, edge,
+                          big ? 46 : 38);
     set_cjk(s_date_lbl, "等待对时", &lv_font_montserrat_14);
-    s_time_lbl = mk_label(tile, &lv_font_montserrat_28, COL_TEXT, 0, 8);
+    s_time_lbl = mk_label(tile, &lv_font_montserrat_28, COL_TEXT, 0,
+                          big ? 10 : 8);
     lv_label_set_text(s_time_lbl, "--:--");
-    lv_obj_align(s_time_lbl, LV_ALIGN_TOP_RIGHT, -12, 8);
+    lv_obj_align(s_time_lbl, LV_ALIGN_TOP_RIGHT, -edge, big ? 10 : 8);
 
     /* Status icons, left of the clock. */
     for (int i = 0; i < STAT_N; i++) {
@@ -755,30 +766,35 @@ void muse_home_build(lv_obj_t *tile)
     layout_status_icons();
     update_status_icons();
 
-    lv_obj_t *line = mk_panel(tile, 12, 58, 296, 1, COL_LINE);
+    lv_obj_t *line = mk_panel(tile, edge, big ? 72 : 58,
+                              big ? W - 2 * edge : 296, 1, COL_LINE);
     lv_obj_set_style_radius(line, 0, 0);
 
     /* Main panel: current conditions. The colorful condition icon
      * sits left of the temperature (36 px, centered on the temp row);
      * it stays hidden until the first valid fetch. */
-    lv_obj_t *main_panel = mk_panel(tile, 8, 66, 304, 84, COL_PANEL);
+    lv_obj_t *main_panel = mk_panel(tile, big ? 12 : 8, big ? 84 : 66,
+                                    big ? W - 24 : 304, big ? 140 : 84,
+                                    COL_PANEL);
     s_wx_icon = lv_image_create(main_panel);
     lv_obj_remove_flag(s_wx_icon,
                        LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_pos(s_wx_icon, 12, 8);
+    lv_obj_set_pos(s_wx_icon, big ? 28 : 12, big ? 48 : 8);
     lv_image_set_src(s_wx_icon, &wx_cloudy);
     lv_obj_add_flag(s_wx_icon, LV_OBJ_FLAG_HIDDEN);
     s_temp_lbl = mk_label(main_panel, &lv_font_montserrat_28, COL_TEXT,
-                          56, 10);
+                          big ? 84 : 56, big ? 26 : 10);
     lv_label_set_text(s_temp_lbl, "--°");
     s_cond_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_TEXT,
-                          140, 12);
+                          big ? 84 : 140, big ? 72 : 12);
     set_cjk(s_cond_lbl, "加载中", &lv_font_montserrat_20);
     s_hilo_lbl = mk_label(main_panel, &lv_font_montserrat_14, COL_DIM,
-                          140, 44);
+                          big ? 84 : 140, big ? 106 : 44);
     s_hum_lbl = mk_label(main_panel, &lv_font_montserrat_14, COL_DIM,
-                         14, 52);
-    s_aqi_chip = mk_panel(main_panel, 216, 10, 76, 28, 0x3fb950);
+                         big ? 28 : 14, big ? 102 : 52);
+    int aqi_w = big ? 100 : 76;
+    s_aqi_chip = mk_panel(main_panel, big ? W - 24 - 16 - aqi_w : 216,
+                          big ? 16 : 10, aqi_w, big ? 32 : 28, 0x3fb950);
     lv_obj_set_style_radius(s_aqi_chip, 6, 0);
     s_aqi_lbl = lv_label_create(s_aqi_chip);
     lv_obj_set_style_text_color(s_aqi_lbl, lv_color_hex(0xffffff), 0);
@@ -786,19 +802,29 @@ void muse_home_build(lv_obj_t *tile)
     lv_obj_add_flag(s_aqi_chip, LV_OBJ_FLAG_HIDDEN);
 
     /* Forecast row. */
+    int fc_pw = big ? (W - 24 - 24) / WX_DAYS : 98;
+    int fc_gap = big ? 12 : 5;
+    int fc_x = big ? 12 : 8;
+    int fc_y = big ? 240 : 158;
+    int fc_h = big ? 176 : 74;
     for (int i = 0; i < WX_DAYS; i++) {
-        lv_obj_t *p = mk_panel(tile, 8 + i * 103, 158, 98, 74, COL_PANEL2);
-        s_day_wd[i] = mk_label(p, &lv_font_montserrat_14, COL_TEXT, 0, 6);
-        lv_obj_set_width(s_day_wd[i], 98);
+        lv_obj_t *p = mk_panel(tile, fc_x + i * (fc_pw + fc_gap), fc_y,
+                               fc_pw, fc_h, COL_PANEL2);
+        s_day_wd[i] = mk_label(p, &lv_font_montserrat_14, COL_TEXT, 0,
+                               big ? 16 : 6);
+        lv_obj_set_width(s_day_wd[i], fc_pw);
         lv_obj_set_style_text_align(s_day_wd[i], LV_TEXT_ALIGN_CENTER, 0);
-        s_day_dt[i] = mk_label(p, &lv_font_montserrat_14, COL_DIM, 0, 24);
-        lv_obj_set_width(s_day_dt[i], 98);
+        s_day_dt[i] = mk_label(p, &lv_font_montserrat_14, COL_DIM, 0,
+                               big ? 56 : 24);
+        lv_obj_set_width(s_day_dt[i], fc_pw);
         lv_obj_set_style_text_align(s_day_dt[i], LV_TEXT_ALIGN_CENTER, 0);
-        s_day_cd[i] = mk_label(p, &lv_font_montserrat_14, COL_TEXT, 0, 42);
-        lv_obj_set_width(s_day_cd[i], 98);
+        s_day_cd[i] = mk_label(p, &lv_font_montserrat_14, COL_TEXT, 0,
+                               big ? 98 : 42);
+        lv_obj_set_width(s_day_cd[i], fc_pw);
         lv_obj_set_style_text_align(s_day_cd[i], LV_TEXT_ALIGN_CENTER, 0);
-        s_day_tp[i] = mk_label(p, &lv_font_montserrat_14, COL_TEXT, 0, 58);
-        lv_obj_set_width(s_day_tp[i], 98);
+        s_day_tp[i] = mk_label(p, &lv_font_montserrat_14, COL_TEXT, 0,
+                               big ? 140 : 58);
+        lv_obj_set_width(s_day_tp[i], fc_pw);
         lv_obj_set_style_text_align(s_day_tp[i], LV_TEXT_ALIGN_CENTER, 0);
         set_cjk(s_day_wd[i], i == 0 ? "今天" : "--", &lv_font_montserrat_14);
         set_cjk(s_day_cd[i], "--", &lv_font_montserrat_14);

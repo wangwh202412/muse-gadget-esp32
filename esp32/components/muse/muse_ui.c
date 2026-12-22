@@ -4724,9 +4724,16 @@ static void on_settings_prompt_frame(lv_event_t *e)
 
 #if LV_USE_SNAPSHOT
 static volatile int s_bench_page = -1;
+static volatile int s_bench_tile = -1;
 void muse_ui_bench_page(bool settings)
 {
     s_bench_page = settings ? 1 : 0;   /* applied in the LVGL task */
+}
+
+/* 0 home, 1 komari, 2 xiaozhi, 3 face. */
+void muse_ui_bench_tile(int page)
+{
+    s_bench_tile = page;
 }
 #endif
 
@@ -4887,6 +4894,22 @@ static void frame_tick_body(void)
         bool settings = s_bench_page != 0;
         s_bench_page = -1;
         if (s_tv) lv_tileview_set_tile(s_tv, settings ? s_settings : s_face, LV_ANIM_OFF);
+    }
+    if (s_bench_tile >= 0) {
+        int page = s_bench_tile;
+        s_bench_tile = -1;
+        lv_obj_t *tile = NULL;
+#if CONFIG_MUSE_HOME_PAGE
+        if (page == 0) tile = s_home;
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+        if (page == 1) tile = s_komari;
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+        if (page == 2) tile = s_xiaozhi;
+#endif
+        if (page == 3) tile = s_face;
+        if (s_tv && tile) lv_tileview_set_tile(s_tv, tile, LV_ANIM_OFF);
     }
 #endif
 #if CONFIG_MUSE_LATEST_REPLY

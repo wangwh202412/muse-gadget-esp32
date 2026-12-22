@@ -3559,6 +3559,18 @@ static bool console_command(char *line, bool whole)
         muse_ui_bench_page(!strcmp(line, "ui=settings"));
         return true;
     }
+    if (!strcmp(line, "ui=home")) {
+        muse_ui_bench_tile(0);
+        return true;
+    }
+    if (!strcmp(line, "ui=komari")) {
+        muse_ui_bench_tile(1);
+        return true;
+    }
+    if (!strcmp(line, "ui=xiaozhi")) {
+        muse_ui_bench_tile(2);
+        return true;
+    }
     if (!strncmp(line, "ui.settings=", 12)) {
         if (muse_settings_ui_bench_open(line + 12)) {
             muse_ui_bench_page(true);
