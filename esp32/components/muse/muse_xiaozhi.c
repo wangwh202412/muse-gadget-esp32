@@ -220,9 +220,9 @@ LV_FONT_DECLARE(muse_font_cjk_16)
 static const lv_font_t *xz_font(const lv_font_t *plain)
 {
 #ifdef XZ_CJK_FONT
-    static lv_font_t s_copies[4];
-    static const lv_font_t *s_plains[4];
-    for (int i = 0; i < 4; i++) {
+    static lv_font_t s_copies[6];
+    static const lv_font_t *s_plains[6];
+    for (int i = 0; i < 6; i++) {
         if (s_plains[i] == plain) {
             return &s_copies[i];
         }
@@ -260,8 +260,11 @@ static lv_obj_t *mk_label(lv_obj_t *parent, const lv_font_t *font,
     lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
     lv_obj_set_pos(l, x, y);
     lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE);
+    lv_label_set_text(l, "");
     return l;
 }
+
+static bool s_big;
 
 static char s_shown_status[64];
 static char s_shown_stt[300];
@@ -270,6 +273,8 @@ static char s_shown_hint[64];
 
 static void render(void)
 {
+    const lv_font_t *f_text = s_big ? &lv_font_montserrat_20
+                                    : &lv_font_montserrat_14;
     uint32_t dot = COL_GREY;
     const char *status = "未连接";
     switch (s_state) {
@@ -285,7 +290,7 @@ static void render(void)
     lv_obj_set_style_bg_color(s_dot, lv_color_hex(dot), 0);
     if (strcmp(s_shown_status, status)) {
         snprintf(s_shown_status, sizeof s_shown_status, "%s", status);
-        set_cjk(s_status_lbl, status, &lv_font_montserrat_14);
+        set_cjk(s_status_lbl, status, f_text);
     }
 
     char buf[600];
@@ -296,7 +301,7 @@ static void render(void)
     }
     if (strcmp(s_shown_stt, buf)) {
         snprintf(s_shown_stt, sizeof s_shown_stt, "%s", buf);
-        set_cjk(s_stt_lbl, buf, &lv_font_montserrat_14);
+        set_cjk(s_stt_lbl, buf, f_text);
     }
     if (s_state == X_ACTIVATION && s_act_code[0]) {
         snprintf(buf, sizeof buf,
@@ -311,13 +316,14 @@ static void render(void)
     }
     if (strcmp(s_shown_reply, buf)) {
         snprintf(s_shown_reply, sizeof s_shown_reply, "%s", buf);
-        set_cjk(s_reply_lbl, buf, &lv_font_montserrat_14);
+        set_cjk(s_reply_lbl, buf, f_text);
     }
-    const char *hint = s_state == X_ACTIVE ? "再按 BOOT 结束对话"
-                                           : "按 BOOT 开始和小智对话";
+    const char *hint = s_state == X_ACTIVE
+                           ? "再按 KEY3/PWR 结束对话"
+                           : "按 KEY3/PWR 开始和小智对话";
     if (strcmp(s_shown_hint, hint)) {
         snprintf(s_shown_hint, sizeof s_shown_hint, "%s", hint);
-        set_cjk(s_hint_lbl, hint, &lv_font_montserrat_14);
+        set_cjk(s_hint_lbl, hint, f_text);
     }
 }
 
@@ -1351,7 +1357,8 @@ void muse_xiaozhi_build(lv_obj_t *tile)
     int W = lv_obj_get_width(tile);
     int H = lv_obj_get_height(tile);
     bool big = W >= 480 && H >= 480;
-    int edge = big ? 16 : 12;
+    s_big = big;
+    int edge = big ? 20 : 12;
     int col_w = big ? W - 2 * edge : 296;
 
     lv_obj_t *content = lv_obj_create(tile);
@@ -1363,34 +1370,37 @@ void muse_xiaozhi_build(lv_obj_t *tile)
      * handler lives; this page has no tap controls of its own. */
     lv_obj_remove_flag(content, LV_OBJ_FLAG_CLICKABLE);
 
-    set_cjk(mk_label(content, &lv_font_montserrat_20, COL_TEXT, edge,
-                     big ? 16 : 10),
-            "小智", &lv_font_montserrat_20);
+    const lv_font_t *f_title = big ? &lv_font_montserrat_28
+                                   : &lv_font_montserrat_20;
+    const lv_font_t *f_text = big ? &lv_font_montserrat_20
+                                  : &lv_font_montserrat_14;
+    set_cjk(mk_label(content, f_title, COL_TEXT, edge, big ? 14 : 10),
+            "小智", f_title);
 
     s_dot = lv_obj_create(content);
     lv_obj_remove_style_all(s_dot);
-    lv_obj_set_pos(s_dot, edge, big ? 58 : 46);
-    lv_obj_set_size(s_dot, 10, 10);
+    lv_obj_set_pos(s_dot, edge, big ? 66 : 46);
+    lv_obj_set_size(s_dot, big ? 14 : 10, big ? 14 : 10);
     lv_obj_set_style_bg_color(s_dot, lv_color_hex(COL_GREY), 0);
     lv_obj_set_style_bg_opa(s_dot, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(s_dot, 5, 0);
+    lv_obj_set_style_radius(s_dot, big ? 7 : 5, 0);
     lv_obj_remove_flag(s_dot, LV_OBJ_FLAG_CLICKABLE |
                        LV_OBJ_FLAG_SCROLLABLE);
-    s_status_lbl = mk_label(content, &lv_font_montserrat_14, COL_DIM,
-                            big ? edge + 16 : 28, big ? 52 : 42);
+    s_status_lbl = mk_label(content, f_text, COL_DIM,
+                            big ? edge + 24 : 28, big ? 56 : 42);
 
-    s_stt_lbl = mk_label(content, &lv_font_montserrat_14, COL_TEXT,
-                         edge, big ? 84 : 70);
+    s_stt_lbl = mk_label(content, f_text, COL_TEXT, edge,
+                         big ? 100 : 70);
     lv_obj_set_width(s_stt_lbl, col_w);
-    lv_obj_set_height(s_stt_lbl, big ? 48 : 36);
+    lv_obj_set_height(s_stt_lbl, big ? 56 : 36);
     lv_label_set_long_mode(s_stt_lbl, LV_LABEL_LONG_MODE_WRAP);
-    s_reply_lbl = mk_label(content, &lv_font_montserrat_14, COL_TEXT,
-                           edge, big ? 136 : 110);
+    s_reply_lbl = mk_label(content, f_text, COL_TEXT, edge,
+                           big ? 168 : 110);
     lv_obj_set_width(s_reply_lbl, col_w);
-    lv_obj_set_height(s_reply_lbl, big ? 180 : 80);
+    lv_obj_set_height(s_reply_lbl, big ? 224 : 80);
     lv_label_set_long_mode(s_reply_lbl, LV_LABEL_LONG_MODE_WRAP);
-    s_hint_lbl = mk_label(content, &lv_font_montserrat_14, COL_DIM,
-                          edge, big ? 400 : 206);
+    s_hint_lbl = mk_label(content, f_text, COL_DIM,
+                          edge, big ? 424 : 206);
 
     s_cmdq = xQueueCreate(4, sizeof(cmd_t));
     s_playq = xQueueCreate(PLAYQ_LEN, sizeof(pkt_t *));
