@@ -98,6 +98,9 @@
 #endif
 #include "muse_state.h"
 #include "muse_ui.h"
+#if CONFIG_MUSE_KOMARI_PAGE
+#include "muse_komari.h"
+#endif
 #if CONFIG_MUSE_LATEST_REPLY
 #include "muse_latest_reply.h"
 #endif
@@ -2651,6 +2654,18 @@ static bool console_command(char *line, bool whole)
     if (whole && s_console_hook && s_console_hook(line)) {
         return true;
     }
+#if CONFIG_MUSE_KOMARI_PAGE
+    /* USB setup for the Komari page: the URL is stored in NVS only (the
+     * same as typing it into Settings), never echoed or logged. */
+    if (whole && !strncmp(line, "komari.url=", 11)) {
+        muse_komari_set_url(line + 11);
+        return true;
+    }
+    if (whole && !strncmp(line, "komari.rotate=", 14)) {
+        muse_komari_set_rotate_s(atoi(line + 14));
+        return true;
+    }
+#endif
 #if CONFIG_MUSE_MIRROR
     if (whole && (!strcmp(line, "mirror") || !strncmp(line, "mirror=", 7))) {
         muse_mirror_serial_session(line[6] ? atoi(line + 7) : 0);

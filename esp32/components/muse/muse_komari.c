@@ -419,7 +419,7 @@ void muse_komari_set_url(const char *url)
         xSemaphoreGive(s_lock);
     }
     s_refetch = true;
-    ESP_LOGI(TAG, "panel -> %s", s_url);
+    ESP_LOGI(TAG, "panel %s", s_url[0] ? "set" : "cleared");
 }
 
 int muse_komari_rotate_s(void)
@@ -549,7 +549,7 @@ static char *http_get(const char *url, size_t cap)
             s_acc.buf = NULL;   /* ownership passes to the caller */
             return body;
         }
-        ESP_LOGW(TAG, "GET %s -> err %s, HTTP %d, %u bytes", url,
+        ESP_LOGW(TAG, "GET -> err %s, HTTP %d, %u bytes",
                  esp_err_to_name(err), status, (unsigned)s_acc.len);
         http_client_close();
         if (fresh) {
@@ -1200,5 +1200,5 @@ void muse_komari_build(lv_obj_t *tile)
     xTaskCreateWithCaps(km_task, "komari", 10240, NULL, 5, NULL,
                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     ESP_LOGI(TAG, "komari page built, panel %s",
-             s_url[0] ? s_url : "(none)");
+             s_url[0] ? "set" : "(none)");
 }

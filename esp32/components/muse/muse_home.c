@@ -442,6 +442,13 @@ static void update_clock(void)
     set_cjk(s_date_lbl, buf, &lv_font_montserrat_14);
 }
 
+/* Round to the nearest degree as an int; plain %.0f prints "-0" for a
+ * small negative temperature that rounds to zero. */
+static int temp_round(float t)
+{
+    return (int)(t >= 0 ? t + 0.5f : t - 0.5f);
+}
+
 static void update_weather(void)
 {
     home_wx_t w;
@@ -454,13 +461,15 @@ static void update_weather(void)
         return;
     }
     char buf[64];
-    snprintf(buf, sizeof buf, "%.0f°", (double)w.cur_temp);
+    int cur_t = temp_round(w.cur_temp);
+    int hi_t = temp_round(w.days[0].tmax);
+    int lo_t = temp_round(w.days[0].tmin);
+    snprintf(buf, sizeof buf, "%d°", cur_t);
     lv_label_set_text(s_temp_lbl, buf);
     set_cjk(s_cond_lbl, wmo_text(w.cur_code), &lv_font_montserrat_20);
     lv_image_set_src(s_wx_icon, wx_icon_for_code(w.cur_code));
     lv_obj_remove_flag(s_wx_icon, LV_OBJ_FLAG_HIDDEN);
-    snprintf(buf, sizeof buf, "最高 %.0f°  最低 %.0f°",
-             (double)w.days[0].tmax, (double)w.days[0].tmin);
+    snprintf(buf, sizeof buf, "最高 %d°  最低 %d°", hi_t, lo_t);
     set_cjk(s_hilo_lbl, buf, &lv_font_montserrat_14);
     if (w.humidity >= 0) {
         snprintf(buf, sizeof buf, "湿度 %d%%", w.humidity);
@@ -490,8 +499,8 @@ static void update_weather(void)
         snprintf(buf, sizeof buf, "%d/%d", d->mon, d->day);
         lv_label_set_text(s_day_dt[i], buf);
         set_cjk(s_day_cd[i], wmo_text(d->code), &lv_font_montserrat_14);
-        snprintf(buf, sizeof buf, "%.0f/%.0f°", (double)d->tmin,
-                 (double)d->tmax);
+        snprintf(buf, sizeof buf, "%d/%d°", temp_round(d->tmin),
+                 temp_round(d->tmax));
         lv_label_set_text(s_day_tp[i], buf);
     }
 }
@@ -789,9 +798,9 @@ void muse_home_build(lv_obj_t *tile)
                           big ? 84 : 140, big ? 72 : 12);
     set_cjk(s_cond_lbl, "加载中", &lv_font_montserrat_20);
     s_hilo_lbl = mk_label(main_panel, &lv_font_montserrat_14, COL_DIM,
-                          big ? 84 : 140, big ? 106 : 44);
+                          big ? 180 : 140, big ? 106 : 44);
     s_hum_lbl = mk_label(main_panel, &lv_font_montserrat_14, COL_DIM,
-                         big ? 28 : 14, big ? 102 : 52);
+                         big ? 28 : 14, big ? 106 : 52);
     int aqi_w = big ? 100 : 76;
     s_aqi_chip = mk_panel(main_panel, big ? W - 24 - 16 - aqi_w : 216,
                           big ? 16 : 10, aqi_w, big ? 32 : 28, 0x3fb950);
