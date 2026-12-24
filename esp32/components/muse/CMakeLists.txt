@@ -149,6 +149,7 @@ if(CONFIG_MUSE_ENABLED)
         list(APPEND srcs "fonts/muse_font_cjk_noto_16.c")   # captions' CJK fallback
         list(APPEND srcs "fonts/muse_font_cjk_noto_28.c")   # home date row
         list(APPEND srcs "fonts/muse_font_cjk_noto_22.c")   # home date/weekday row
+        list(APPEND srcs "fonts/muse_font_home_cjk_26.c")   # wx home's labels on the 480 panel
         list(APPEND srcs "fonts/muse_font_cjk_extra_16.c")  # TF names' extra glyphs
     elseif(CONFIG_MUSE_CJK_FONT)
         list(APPEND srcs "fonts/muse_font_cjk_16.c")

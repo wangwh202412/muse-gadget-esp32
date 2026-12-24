@@ -76,7 +76,7 @@ static const char *TAG = "muse_home";
 #define COL_ACCENT  0x7ee7d0   /* the big current temperature, teal */
 #define COL_FAINT   0x4d6675   /* status icon when its thing is off / unavailable */
 
-#define WX_FORECAST_DAYS 3
+#define WX_FORECAST_DAYS 5
 #define WX_DAYS (WX_FORECAST_DAYS + 1)   /* days[0] is today */
 #define STAT_N 7   /* status icons left of the clock */
 #define STAT_ICON_PX 20   /* SZPI status-bar icon size */
@@ -118,6 +118,7 @@ static lv_obj_t *s_aqi_lbl;
 static lv_obj_t *s_day_wd[WX_FORECAST_DAYS];
 static lv_obj_t *s_day_dt[WX_FORECAST_DAYS];
 static lv_obj_t *s_day_cd[WX_FORECAST_DAYS];
+static lv_obj_t *s_day_ic[WX_FORECAST_DAYS];
 static lv_obj_t *s_day_hi[WX_FORECAST_DAYS];
 static lv_obj_t *s_day_lo[WX_FORECAST_DAYS];
 static int s_last_min = -1;
@@ -213,9 +214,16 @@ static void update_status_icons(void)
  * boxes. Chain the SDK's 16 px CJK font as the fallback, the same trick
  * caption_font() uses in muse_ui.c: Latin and digits keep the label's own
  * font, Chinese falls through to the CJK font. */
+/* The 480 panel's CJK label size: one 26 px subset (muse_font_home_cjk_26)
+ * carries every hanzi the home shows -- city names, dates, weekdays,
+ * conditions, AQI bands -- so the Chinese reads the same size as the Latin
+ * around it instead of dropping to the 16 px caption fallback. Smaller
+ * panels keep the 16 px CJK font. */
 #if CONFIG_MUSE_CJK_FONT_NOTO
 LV_FONT_DECLARE(muse_font_cjk_noto_16)
 #define HOME_CJK_FONT muse_font_cjk_noto_16
+LV_FONT_DECLARE(muse_font_home_cjk_26)
+#define HOME_CJK_BIG &muse_font_home_cjk_26
 #elif CONFIG_MUSE_CJK_FONT
 LV_FONT_DECLARE(muse_font_cjk_16)
 #define HOME_CJK_FONT muse_font_cjk_16
@@ -223,6 +231,13 @@ LV_FONT_DECLARE(muse_font_cjk_16)
 
 static const lv_font_t *home_font(const lv_font_t *plain)
 {
+#ifdef HOME_CJK_BIG
+    if (s_big && plain == &lv_font_montserrat_20) {
+        /* A 20 px Latin label whose text may be Chinese: the whole
+         * 26 px home subset, Latin included. */
+        return HOME_CJK_BIG;
+    }
+#endif
 #ifdef HOME_CJK_FONT
     static lv_font_t s_copies[6];
     static const lv_font_t *s_plains[6];
@@ -478,25 +493,23 @@ static void update_weather(void)
     if (!w.valid) {
         return;
     }
-    char buf[64];
+    char buf[64], hum_buf[16];
     int cur_t = temp_round(w.cur_temp);
     int hi_t = temp_round(w.days[0].tmax);
     int lo_t = temp_round(w.days[0].tmin);
+    if (w.humidity >= 0) {
+        snprintf(hum_buf, sizeof hum_buf, "%d%%", w.humidity);
+    } else {
+        snprintf(hum_buf, sizeof hum_buf, "--");
+    }
     snprintf(buf, sizeof buf, "%d°", cur_t);
     lv_label_set_text(s_temp_lbl, buf);
     set_cjk(s_cond_lbl, wmo_text(w.cur_code), &lv_font_montserrat_20);
     lv_image_set_src(s_wx_icon, wx_icon_for_code(w.cur_code));
     lv_obj_remove_flag(s_wx_icon, LV_OBJ_FLAG_HIDDEN);
-    snprintf(buf, sizeof buf, "最高 %d°  最低 %d°", hi_t, lo_t);
-    set_cjk(s_hilo_lbl, buf, s_big ? &lv_font_montserrat_20
-                                   : &lv_font_montserrat_14);
-    if (w.humidity >= 0) {
-        snprintf(buf, sizeof buf, "湿度 %d%%", w.humidity);
-    } else {
-        snprintf(buf, sizeof buf, "湿度 --");
-    }
-    set_cjk(s_hum_lbl, buf, s_big ? &lv_font_montserrat_20
-                                  : &lv_font_montserrat_14);
+    snprintf(buf, sizeof buf, "最高 %d° 最低 %d° 湿度 %s",
+             hi_t, lo_t, hum_buf);
+    set_cjk(s_hilo_lbl, buf, &lv_font_montserrat_20);
     if (w.aqi_valid) {
         uint32_t color;
         const char *band = aqi_band(w.aqi, &color);
@@ -521,6 +534,8 @@ static void update_weather(void)
         lv_label_set_text(s_day_hi[i], buf);
         snprintf(buf, sizeof buf, "%d°", temp_round(d->tmin));
         lv_label_set_text(s_day_lo[i], buf);
+        lv_image_set_src(s_day_ic[i], wx_icon_for_code(d->code));
+        lv_obj_remove_flag(s_day_ic[i], LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -615,7 +630,7 @@ static bool fetch_weather(home_wx_t *out, const home_city_t *city)
              "https://api.open-meteo.com/v1/forecast?latitude=%s"
              "&longitude=%s&current=temperature_2m,relative_humidity_2m,"
              "weather_code&daily=weather_code,temperature_2m_max,"
-             "temperature_2m_min&timezone=Asia%%2FShanghai&forecast_days=4",
+             "temperature_2m_min&timezone=Asia%%2FShanghai&forecast_days=6",
              city->lat, city->lon);
     char *body = http_get(url);
     if (!body) {
@@ -766,18 +781,16 @@ void muse_wx_home_build(lv_obj_t *tile)
     s_big = big;
     int edge = big ? 20 : 12;
 
-    /* Top bar: city and date on the left, the clock on the right.
-     * City/date y are initial values; the 1 s tick centers the city
-     * on the clock's centerline (see layout_status_icons). */
+    /* Top bar: city and date on the left, the clock on the right. */
     s_city_lbl = mk_label(tile, &lv_font_montserrat_20, COL_TEXT, edge,
-                          big ? 16 : 11);
+                          big ? 14 : 11);
     set_cjk(s_city_lbl, CITIES[s_city_idx].zh, &lv_font_montserrat_20);
     s_date_lbl = mk_label(tile, &lv_font_montserrat_14, COL_DIM, edge,
-                          big ? 48 : 38);
+                          big ? 52 : 38);
     set_cjk(s_date_lbl, "等待对时",
             big ? &lv_font_montserrat_20 : &lv_font_montserrat_14);
     s_time_lbl = mk_label(tile, &lv_font_montserrat_28, COL_TEXT, 0,
-                          big ? 12 : 8);
+                          big ? 8 : 8);
     lv_label_set_text(s_time_lbl, "--:--");
     lv_obj_align(s_time_lbl, LV_ALIGN_TOP_RIGHT, -edge, big ? 12 : 8);
 
@@ -813,14 +826,16 @@ void muse_wx_home_build(lv_obj_t *tile)
      * first valid fetch. */
     lv_obj_t *main_panel = mk_panel(tile, big ? edge : 8, big ? 92 : 66,
                                     big ? W - 2 * edge : 304,
-                                    big ? 164 : 84, COL_PANEL);
+                                    big ? 120 : 84, COL_PANEL);
     s_wx_icon = lv_image_create(main_panel);
     lv_obj_remove_flag(s_wx_icon,
                        LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_pos(s_wx_icon, big ? 28 : 12, big ? 42 : 8);
+    /* Left column: icon above the big temperature; the condition and
+     * meta line keep to the right so nothing overlaps. */
+    lv_obj_set_pos(s_wx_icon, big ? 14 : 12, big ? 24 : 8);
     lv_image_set_src(s_wx_icon, &wx_cloudy);
     if (big) {
-        lv_image_set_scale(s_wx_icon, 384);
+        lv_image_set_scale(s_wx_icon, 512);   /* 36 -> 72 px, 2x */
     }
     lv_obj_add_flag(s_wx_icon, LV_OBJ_FLAG_HIDDEN);
     /* The big current temperature: the Mosaico 480 set's 40 px digit
@@ -833,22 +848,19 @@ void muse_wx_home_build(lv_obj_t *tile)
         s_temp_font.fallback = &lv_font_montserrat_28;
     }
     s_temp_lbl = mk_label(main_panel, &s_temp_font,
-                          COL_ACCENT, big ? 88 : 56, big ? 48 : 10);
+                          COL_ACCENT, big ? 104 : 56, big ? 30 : 10);
     lv_label_set_text(s_temp_lbl, "--°");
     s_cond_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_TEXT,
-                          big ? 208 : 140, big ? 34 : 12);
+                          big ? 208 : 140, big ? 14 : 12);
     set_cjk(s_cond_lbl, "加载中", &lv_font_montserrat_20);
-    s_hilo_lbl = mk_label(main_panel, &lv_font_montserrat_14, COL_DIM,
-                          0, big ? 72 : 44);
-    if (big) {
-        lv_obj_align(s_hilo_lbl, LV_ALIGN_TOP_RIGHT, -24, 72);
-    }
-    s_hum_lbl = mk_label(main_panel, &lv_font_montserrat_14, COL_DIM,
-                         big ? 208 : 14, big ? 72 : 52);
-    int aqi_w = big ? 112 : 76;
+    /* The reference weather card's right column: the condition, then
+     * one dim meta line "最高 X° 最低 Y° 湿度 Z%" under it. */
+    s_hilo_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_DIM,
+                          big ? 88 : 140, big ? 72 : 44);
+    int aqi_w = big ? 128 : 76;
     s_aqi_chip = mk_panel(main_panel,
-                          big ? (W - 2 * edge) - 16 - aqi_w : 216,
-                          big ? 14 : 10, aqi_w, big ? 34 : 28, 0x3fb950);
+                          big ? (W - 2 * edge) - 12 - aqi_w : 216,
+                          big ? 8 : 10, aqi_w, big ? 32 : 28, 0x3fb950);
     lv_obj_set_style_radius(s_aqi_chip, big ? 8 : 6, 0);
     s_aqi_lbl = lv_label_create(s_aqi_chip);
     lv_obj_set_style_text_color(s_aqi_lbl, lv_color_hex(0xffffff), 0);
@@ -861,29 +873,48 @@ void muse_wx_home_build(lv_obj_t *tile)
     int fc_gap = big ? 12 : 5;
     int fc_x = big ? edge : 8;
     int fc_pw = big ? (W - 2 * edge - 2 * fc_gap) / WX_FORECAST_DAYS : 98;
-    int fc_y = big ? 272 : 158;
-    int fc_h = big ? 160 : 74;
+    int fc_y = big ? 232 : 158;
+    int fc_h = big ? 212 : 74;
     for (int i = 0; i < WX_FORECAST_DAYS; i++) {
         lv_obj_t *p = mk_panel(tile, fc_x + i * (fc_pw + fc_gap), fc_y,
                                fc_pw, fc_h, COL_PANEL2);
-        const lv_font_t *wd_font = big ? &lv_font_montserrat_20
+        const lv_font_t *wd_font = big ? &lv_font_montserrat_16
                                        : &lv_font_montserrat_14;
-        const lv_font_t *dt_font = big ? &lv_font_montserrat_16
+        const lv_font_t *dt_font = big ? &lv_font_montserrat_20
                                        : &lv_font_montserrat_14;
-        const lv_font_t *tp_font = big ? &lv_font_montserrat_28
+        const lv_font_t *tp_font = big ? &lv_font_montserrat_20
                                        : &lv_font_montserrat_20;
-        const lv_font_t *cd_font = big ? &lv_font_montserrat_20
+        const lv_font_t *cd_font = big ? &lv_font_montserrat_16
                                        : &lv_font_montserrat_14;
-        int cx = big ? 58 : 24;
-        s_day_wd[i] = mk_label(p, wd_font, COL_TEXT, 0, big ? 14 : 6);
+        /* Stacked like the reference: weekday / date / icon / the
+         * warm high over the cool low (the condition only fits on
+         * the small layout). */
+        s_day_wd[i] = mk_label(p, wd_font, COL_TEXT, 0, big ? 12 : 6);
         lv_obj_set_width(s_day_wd[i], fc_pw);
         lv_obj_set_style_text_align(s_day_wd[i], LV_TEXT_ALIGN_CENTER, 0);
-        s_day_dt[i] = mk_label(p, dt_font, COL_DIM, 0, big ? 44 : 24);
+        s_day_dt[i] = mk_label(p, dt_font, COL_DIM, 0, big ? 40 : 24);
         lv_obj_set_width(s_day_dt[i], fc_pw);
         lv_obj_set_style_text_align(s_day_dt[i], LV_TEXT_ALIGN_CENTER, 0);
-        s_day_hi[i] = mk_label(p, tp_font, COL_WARM, cx, big ? 70 : 42);
-        s_day_lo[i] = mk_label(p, tp_font, COL_COLD, cx, big ? 104 : 58);
-        s_day_cd[i] = mk_label(p, cd_font, COL_DIM, 0, big ? 132 : 74);
+        /* The day's colorful condition icon, centered. */
+        s_day_ic[i] = lv_image_create(p);
+        lv_obj_remove_flag(s_day_ic[i],
+                           LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_image_set_src(s_day_ic[i], &wx_cloudy);
+        if (big) {
+            lv_image_set_scale(s_day_ic[i], 288);   /* ~26 px */
+            lv_obj_set_pos(s_day_ic[i], (fc_pw - 26) / 2, big ? 70 : 42);
+        } else {
+            lv_obj_set_pos(s_day_ic[i], (fc_pw - 18) / 2, 40);
+            lv_image_set_scale(s_day_ic[i], 200);   /* ~18 px */
+        }
+        lv_obj_add_flag(s_day_ic[i], LV_OBJ_FLAG_HIDDEN);
+        s_day_hi[i] = mk_label(p, tp_font, COL_WARM, 0, big ? 122 : 42);
+        lv_obj_set_width(s_day_hi[i], fc_pw);
+        lv_obj_set_style_text_align(s_day_hi[i], LV_TEXT_ALIGN_CENTER, 0);
+        s_day_lo[i] = mk_label(p, tp_font, COL_COLD, 0, big ? 152 : 58);
+        lv_obj_set_width(s_day_lo[i], fc_pw);
+        lv_obj_set_style_text_align(s_day_lo[i], LV_TEXT_ALIGN_CENTER, 0);
+        s_day_cd[i] = mk_label(p, cd_font, COL_DIM, 0, big ? 184 : 72);
         lv_obj_set_width(s_day_cd[i], fc_pw);
         lv_obj_set_style_text_align(s_day_cd[i], LV_TEXT_ALIGN_CENTER, 0);
         set_cjk(s_day_wd[i], "--", wd_font);
