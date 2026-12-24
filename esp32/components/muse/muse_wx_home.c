@@ -52,6 +52,7 @@
 #include "muse_ble.h"
 #include "muse_lang.h"
 #include "muse_settings.h"
+#include "muse_state.h"
 #include "muse_status_icons.h"
 #include "muse_voice.h"
 #include "muse_wifi.h"
@@ -74,7 +75,7 @@ static const char *TAG = "muse_home";
 
 #define WX_FORECAST_DAYS 3
 #define WX_DAYS (WX_FORECAST_DAYS + 1)   /* days[0] is today */
-#define STAT_N 6   /* status icons left of the clock */
+#define STAT_N 7   /* status icons left of the clock */
 #define STAT_ICON_PX 20   /* SZPI status-bar icon size */
 
 /* Current-condition weather icon (36x36, muse_wx_icons.h, pre-blended
@@ -142,8 +143,9 @@ static lv_obj_t *mk_label(lv_obj_t *parent, const lv_font_t *font,
  * faint are separate bitmaps, swapped by update_status_icons.
  * Camera stays faint: the camera backend is parked. SD follows the
  * mount state (CONFIG_MUSE_LICHUANG_SD): lit while a card is mounted,
- * faint otherwise. */
-static lv_obj_t *s_stat[STAT_N];   /* [0] wifi [1] ble [2] speaker [3] mic [4] camera [5] sd */
+ * faint otherwise. Battery (muse_state_power): lit with percent and
+ * charge state, faint when the PMU reads no battery (pct < 0). */
+static lv_obj_t *s_stat[STAT_N];   /* [0] wifi [1] ble [2] speaker [3] mic [4] camera [5] sd [6] battery */
 static bool s_big;                  /* the 480x480 layout (2.16) */
 
 /* Right-align the icon row against the clock, squeezing the pitch if
@@ -196,6 +198,11 @@ static void update_status_icons(void)
     lv_image_set_src(s_stat[5], lichuang_sd_mounted() ? &stat_sd_lit
                                                       : &stat_sd_faint);
 #endif
+    /* [6] Battery: lit on battery or charging, faint when the PMU
+     * reads no battery (pct < 0, e.g. USB only). */
+    muse_power_t pw = muse_state_power();
+    bool batt = pw.battery_pct >= 0;
+    lv_image_set_src(s_stat[6], batt ? &stat_battery_lit : &stat_battery_faint);
 }
 
 /* Montserrat has no CJK glyphs, so a plain label font draws Chinese as
@@ -781,6 +788,7 @@ void muse_wx_home_build(lv_obj_t *tile)
     lv_image_set_src(s_stat[3], &stat_mic_faint);
     lv_image_set_src(s_stat[4], &stat_cam_faint);
     lv_image_set_src(s_stat[5], &stat_sd_faint);
+    lv_image_set_src(s_stat[6], &stat_battery_faint);
     if (big) {
         for (int i = 0; i < STAT_N; i++) {
             lv_image_set_scale(s_stat[i], 320);
