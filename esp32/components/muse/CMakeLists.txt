@@ -186,6 +186,11 @@ if(CONFIG_MUSE_ENABLED)
             list(APPEND srcs "fonts/type/muse_font_${role}_${type_px}.c")
         endforeach()
     endif()
+    # The wx home's big temperature: the 480 set's 40 px digit font,
+    # standalone on boards that don't take the full type set.
+    if(NOT (type_px STREQUAL "480" AND CONFIG_MUSE_UI_PANEL_TYPE))
+        list(APPEND srcs "fonts/type/muse_font_digit_480.c")
+    endif()
     if(CONFIG_MUSE_PERF)
         list(APPEND srcs "muse_perf.c")
     endif()

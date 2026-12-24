@@ -71,6 +71,9 @@ static const char *TAG = "muse_home";
 #define COL_TEXT    0xffffff
 #define COL_DIM     0x9db4c0
 #define COL_LINE    0x2a4a66
+#define COL_WARM    0xffa657   /* forecast high: warm orange */
+#define COL_COLD    0x79c0ff   /* forecast low: cool blue */
+#define COL_ACCENT  0x7ee7d0   /* the big current temperature, teal */
 #define COL_FAINT   0x4d6675   /* status icon when its thing is off / unavailable */
 
 #define WX_FORECAST_DAYS 3
@@ -115,7 +118,8 @@ static lv_obj_t *s_aqi_lbl;
 static lv_obj_t *s_day_wd[WX_FORECAST_DAYS];
 static lv_obj_t *s_day_dt[WX_FORECAST_DAYS];
 static lv_obj_t *s_day_cd[WX_FORECAST_DAYS];
-static lv_obj_t *s_day_tp[WX_FORECAST_DAYS];
+static lv_obj_t *s_day_hi[WX_FORECAST_DAYS];
+static lv_obj_t *s_day_lo[WX_FORECAST_DAYS];
 static int s_last_min = -1;
 static bool s_clock_synced;
 
@@ -513,9 +517,10 @@ static void update_weather(void)
         lv_label_set_text(s_day_dt[i], buf);
         set_cjk(s_day_cd[i], wmo_text(d->code),
                 s_big ? &lv_font_montserrat_20 : &lv_font_montserrat_14);
-        snprintf(buf, sizeof buf, "%d/%d°", temp_round(d->tmin),
-                 temp_round(d->tmax));
-        lv_label_set_text(s_day_tp[i], buf);
+        snprintf(buf, sizeof buf, "%d°", temp_round(d->tmax));
+        lv_label_set_text(s_day_hi[i], buf);
+        snprintf(buf, sizeof buf, "%d°", temp_round(d->tmin));
+        lv_label_set_text(s_day_lo[i], buf);
     }
 }
 
@@ -801,34 +806,45 @@ void muse_wx_home_build(lv_obj_t *tile)
                               big ? W - 2 * edge : 296, 1, COL_LINE);
     lv_obj_set_style_radius(line, 0, 0);
 
-    /* Main panel: current conditions. The colorful condition icon
-     * sits left of the temperature (36 px, centered on the temp row);
-     * it stays hidden until the first valid fetch. */
+    /* Main panel: current conditions, the reference weather card's
+     * split: the colorful condition icon and the big teal temperature
+     * on the left; the condition text and the high/low/humidity line
+     * stacked on the right. Hidden pieces stay that way until the
+     * first valid fetch. */
     lv_obj_t *main_panel = mk_panel(tile, big ? edge : 8, big ? 92 : 66,
                                     big ? W - 2 * edge : 304,
                                     big ? 164 : 84, COL_PANEL);
     s_wx_icon = lv_image_create(main_panel);
     lv_obj_remove_flag(s_wx_icon,
                        LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_pos(s_wx_icon, big ? 36 : 12, big ? 38 : 8);
+    lv_obj_set_pos(s_wx_icon, big ? 28 : 12, big ? 42 : 8);
     lv_image_set_src(s_wx_icon, &wx_cloudy);
     if (big) {
         lv_image_set_scale(s_wx_icon, 384);
     }
     lv_obj_add_flag(s_wx_icon, LV_OBJ_FLAG_HIDDEN);
-    s_temp_lbl = mk_label(main_panel, &lv_font_montserrat_28, COL_TEXT,
-                          big ? 92 : 56, big ? 18 : 10);
+    /* The big current temperature: the Mosaico 480 set's 40 px digit
+     * font (digits and '-' only, ~12 KB), a degree sign falls back to
+     * Montserrat 28 via the next-larger font. */
+    LV_FONT_DECLARE(muse_font_digit_480);
+    static lv_font_t s_temp_font;
+    if (!s_temp_font.line_height) {
+        s_temp_font = muse_font_digit_480;
+        s_temp_font.fallback = &lv_font_montserrat_28;
+    }
+    s_temp_lbl = mk_label(main_panel, &s_temp_font,
+                          COL_ACCENT, big ? 88 : 56, big ? 48 : 10);
     lv_label_set_text(s_temp_lbl, "--°");
     s_cond_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_TEXT,
-                          big ? 96 : 140, big ? 66 : 12);
+                          big ? 208 : 140, big ? 34 : 12);
     set_cjk(s_cond_lbl, "加载中", &lv_font_montserrat_20);
     s_hilo_lbl = mk_label(main_panel, &lv_font_montserrat_14, COL_DIM,
-                          big ? 0 : 140, big ? 116 : 44);
+                          0, big ? 72 : 44);
     if (big) {
-        lv_obj_align(s_hilo_lbl, LV_ALIGN_TOP_RIGHT, -28, 116);
+        lv_obj_align(s_hilo_lbl, LV_ALIGN_TOP_RIGHT, -24, 72);
     }
     s_hum_lbl = mk_label(main_panel, &lv_font_montserrat_14, COL_DIM,
-                         big ? 32 : 14, big ? 116 : 52);
+                         big ? 208 : 14, big ? 72 : 52);
     int aqi_w = big ? 112 : 76;
     s_aqi_chip = mk_panel(main_panel,
                           big ? (W - 2 * edge) - 16 - aqi_w : 216,
@@ -839,7 +855,9 @@ void muse_wx_home_build(lv_obj_t *tile)
     lv_obj_center(s_aqi_lbl);
     lv_obj_add_flag(s_aqi_chip, LV_OBJ_FLAG_HIDDEN);
 
-    /* Forecast row. */
+    /* Forecast row: each card a vertical stack like the reference
+     * weather page -- weekday (white), date (dim), then the high
+     * (warm orange) and the low (cool blue), then the condition. */
     int fc_gap = big ? 12 : 5;
     int fc_x = big ? edge : 8;
     int fc_pw = big ? (W - 2 * edge - 2 * fc_gap) / WX_FORECAST_DAYS : 98;
@@ -852,24 +870,26 @@ void muse_wx_home_build(lv_obj_t *tile)
                                        : &lv_font_montserrat_14;
         const lv_font_t *dt_font = big ? &lv_font_montserrat_16
                                        : &lv_font_montserrat_14;
+        const lv_font_t *tp_font = big ? &lv_font_montserrat_28
+                                       : &lv_font_montserrat_20;
         const lv_font_t *cd_font = big ? &lv_font_montserrat_20
                                        : &lv_font_montserrat_14;
-        const lv_font_t *tp_font = big ? &lv_font_montserrat_20
-                                       : &lv_font_montserrat_14;
-        s_day_wd[i] = mk_label(p, wd_font, COL_TEXT, 0, big ? 16 : 6);
+        int cx = big ? 58 : 24;
+        s_day_wd[i] = mk_label(p, wd_font, COL_TEXT, 0, big ? 14 : 6);
         lv_obj_set_width(s_day_wd[i], fc_pw);
         lv_obj_set_style_text_align(s_day_wd[i], LV_TEXT_ALIGN_CENTER, 0);
-        s_day_dt[i] = mk_label(p, dt_font, COL_DIM, 0, big ? 52 : 24);
+        s_day_dt[i] = mk_label(p, dt_font, COL_DIM, 0, big ? 44 : 24);
         lv_obj_set_width(s_day_dt[i], fc_pw);
         lv_obj_set_style_text_align(s_day_dt[i], LV_TEXT_ALIGN_CENTER, 0);
-        s_day_cd[i] = mk_label(p, cd_font, COL_TEXT, 0, big ? 88 : 42);
+        s_day_hi[i] = mk_label(p, tp_font, COL_WARM, cx, big ? 70 : 42);
+        s_day_lo[i] = mk_label(p, tp_font, COL_COLD, cx, big ? 104 : 58);
+        s_day_cd[i] = mk_label(p, cd_font, COL_DIM, 0, big ? 132 : 74);
         lv_obj_set_width(s_day_cd[i], fc_pw);
         lv_obj_set_style_text_align(s_day_cd[i], LV_TEXT_ALIGN_CENTER, 0);
-        s_day_tp[i] = mk_label(p, tp_font, COL_TEXT, 0, big ? 124 : 58);
-        lv_obj_set_width(s_day_tp[i], fc_pw);
-        lv_obj_set_style_text_align(s_day_tp[i], LV_TEXT_ALIGN_CENTER, 0);
         set_cjk(s_day_wd[i], "--", wd_font);
         set_cjk(s_day_cd[i], "--", cd_font);
+        lv_label_set_text(s_day_hi[i], "--°");
+        lv_label_set_text(s_day_lo[i], "--°");
     }
 
     s_wx_lock = xSemaphoreCreateMutex();
