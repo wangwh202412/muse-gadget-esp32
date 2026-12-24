@@ -515,6 +515,34 @@ static bool s_awake_held;
 #endif
 static volatile bool s_nap_now;   /* ">nap": asleep, as if on battery, nap without waiting WIFI_NAP_MS */
 
+/* Page-owned push-to-talk handlers (Komari and Xiaozhi) run before the
+ * shared voice queue.  Input has one task, so registration and dispatch need
+ * no lock; repeated registration remains harmless across page rebuilds. */
+#define PTT_HOOKS_MAX 4
+static muse_input_ptt_hook_t s_ptt_hooks[PTT_HOOKS_MAX];
+static int s_ptt_hook_count;
+
+static void ptt_hook_register(muse_input_ptt_hook_t hook)
+{
+    if (!hook) return;
+    for (int i = 0; i < s_ptt_hook_count; i++) {
+        if (s_ptt_hooks[i] == hook) return;
+    }
+    if (s_ptt_hook_count < PTT_HOOKS_MAX) {
+        s_ptt_hooks[s_ptt_hook_count++] = hook;
+    }
+}
+
+void muse_input_set_ptt_hook(muse_input_ptt_hook_t hook)
+{
+    ptt_hook_register(hook);
+}
+
+void muse_input_add_ptt_hook(muse_input_ptt_hook_t hook)
+{
+    ptt_hook_register(hook);
+}
+
 /* A press seen before its post (the Watcher's wheel decides a hold first,
  * muse_wheel.h): its own time, so the hold threshold counts from the press.
  * Input task only; 0: now. */
@@ -530,6 +558,15 @@ static void post(muse_ptt_t type, bool wake)
 #if CONFIG_MUSE_REALTIME_VOICE_CALL_HOOKS
     ev.touch = type == MUSE_PTT_DOWN && s_post_touch;
 #endif
+    if (type != MUSE_PTT_END_CALL) {
+        for (int i = 0; i < s_ptt_hook_count; i++) {
+            if (s_ptt_hooks[i](&ev)) {
+                ESP_LOGI(TAG, "PTT %s diverted by hook",
+                         type == MUSE_PTT_DOWN ? "down" : "up");
+                return;
+            }
+        }
+    }
     if (type == MUSE_PTT_DOWN) {
         /* The reply goes quiet at touch-down (its audio kept), so the press's
          * pre-roll doesn't record it: the barge-in echo rule. */
@@ -3586,6 +3623,20 @@ static bool console_command(char *line, bool whole)
         muse_ui_bench_tile(2);
         return true;
     }
+#if CONFIG_MUSE_LICHUANG_SD
+    if (!strcmp(line, "ui=tf")) {
+        muse_ui_bench_tile(4);
+        return true;
+    }
+    if (!strncmp(line, "tf.open=", 8)) {
+        muse_ui_bench_tf_open(line + 8);
+        return true;
+    }
+    if (!strcmp(line, "tf.media.stop")) {
+        muse_ui_bench_tile(4);
+        return true;
+    }
+#endif
     if (!strncmp(line, "ui.settings=", 12)) {
         if (muse_settings_ui_bench_open(line + 12)) {
             muse_ui_bench_page(true);

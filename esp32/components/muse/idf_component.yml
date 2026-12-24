@@ -16,15 +16,18 @@ dependencies:
   idf:
     version: ">=5.5"
   espressif/cjson: "~1.7"
+  # TF PNG viewer (muse_png.c): zlib inflate for IDAT streams.
+  espressif/zlib: "*"
+  # Xiaozhi page: WebSocket client + Opus codec (78/esp-opus via the encoder).
+  78/esp-opus-encoder: "~2.3"
   joltwallet/littlefs:
     version: "^1.23"
     rules:
       - if: '$CONFIG{MUSE_AVATAR_DEPS} == "y"'
-  # Optional software echo cancellation on ESP32-S3 voice boards.
-  espressif/esp-sr:
-    version: "==2.5.2"
-    rules:
-      - if: "$CONFIG{MUSE_VOICE_AEC_SR} == \"y\""
+  # Software echo cancellation and offline Chinese TTS share this reviewed
+  # ESP-SR ABI (esp_tts.h + prebuilt TTS libs). Listed unconditionally because
+  # CMake PRIV_REQUIRES must resolve before the first sdkconfig exists.
+  espressif/esp-sr: "==2.5.2"
   # Video over Wi-Fi announces itself with it (muse_video_wifi.c).
   espressif/mdns:
     version: "^1.8"

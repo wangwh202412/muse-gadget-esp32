@@ -50,8 +50,12 @@ static const char *TAG = "muse_tf_media";
 #define COL_ACCENT  0x4da6ff
 #define COL_LINE    0x2a4a66
 
-#define TF_DISP_W 320
-#define TF_DISP_H 240
+#define TF_REF_W 320
+#define TF_REF_H 240
+static int s_media_w = TF_REF_W;
+static int s_media_h = TF_REF_H;
+#define TF_X(v) ((v) * s_media_w / TF_REF_W)
+#define TF_Y(v) ((v) * s_media_h / TF_REF_H)
 
 static lv_obj_t *s_list;
 static bool s_active;
@@ -78,7 +82,7 @@ static lv_obj_t *media_label(lv_obj_t *parent, const lv_font_t *font,
     lv_obj_t *l = lv_label_create(parent);
     lv_obj_set_style_text_font(l, muse_tf_font(font), 0);
     lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
-    lv_obj_set_pos(l, x, y);
+    lv_obj_set_pos(l, TF_X(x), TF_Y(y));
     lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     return l;
 }
@@ -89,10 +93,10 @@ static lv_obj_t *media_button(lv_obj_t *parent, int x, int y, int w, int h,
                               uint32_t bg)
 {
     lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_pos(b, x, y);
-    lv_obj_set_size(b, w, h);
+    lv_obj_set_pos(b, TF_X(x), TF_Y(y));
+    lv_obj_set_size(b, TF_X(w), TF_Y(h));
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
-    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_style_radius(b, s_media_w >= 480 ? 12 : 6, 0);
     lv_obj_t *l = lv_label_create(b);
     lv_obj_set_style_text_font(l, muse_tf_font(font), 0);
     lv_obj_set_style_text_color(l, lv_color_hex(COL_TEXT), 0);
@@ -191,6 +195,12 @@ static uint16_t *s_view_buf;    /* shown buffer, freed on close */
 static uint32_t s_view_gen;     /* bumped on open/close: stale decodes drop */
 static bool s_view_open;
 
+static void media_center_view_image(int image_w, int image_h)
+{
+    lv_obj_set_pos(s_view_img, (s_media_w - image_w) / 2,
+                   (s_media_h - image_h) / 2);
+}
+
 static void view_done_async(void *arg)
 {
     view_done_t *done = arg;
@@ -215,8 +225,7 @@ static void view_done_async(void *arg)
         s_view_dsc.data_size = (size_t)done->tw * done->th * 2;
         s_view_dsc.data = (const uint8_t *)s_view_buf;
         lv_image_set_src(s_view_img, &s_view_dsc);
-        lv_obj_set_pos(s_view_img, (TF_DISP_W - done->tw) / 2,
-                       (TF_DISP_H - done->th) / 2);
+        media_center_view_image(done->tw, done->th);
         lv_obj_clear_flag(s_view_img, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_view_msg, LV_OBJ_FLAG_HIDDEN);
     }
@@ -257,15 +266,15 @@ static void jpeg_task(void *arg)
         if (rc != JDR_OK) {
             done->err = "不是 JPEG 文件";
         } else {
-            /* Aspect-fit into the 320x240 tile. */
+            /* Aspect-fit into the active TF display. */
             int tw, th;
-            if (jd.width > TF_DISP_W || jd.height > TF_DISP_H) {
-                if ((int)jd.width * TF_DISP_H > (int)jd.height * TF_DISP_W) {
-                    tw = TF_DISP_W;
-                    th = (int)jd.height * TF_DISP_W / (int)jd.width;
+            if (jd.width > s_media_w || jd.height > s_media_h) {
+                if ((int)jd.width * s_media_h > (int)jd.height * s_media_w) {
+                    tw = s_media_w;
+                    th = (int)jd.height * s_media_w / (int)jd.width;
                 } else {
-                    th = TF_DISP_H;
-                    tw = (int)jd.width * TF_DISP_H / (int)jd.height;
+                    th = s_media_h;
+                    tw = (int)jd.width * s_media_h / (int)jd.height;
                 }
             } else {
                 tw = (int)jd.width;
@@ -276,8 +285,8 @@ static void jpeg_task(void *arg)
              * and the output callback downsamples the rest. */
             uint8_t scale = 0;
             while (scale < 3 &&
-                   ((jd.width >> scale) > TF_DISP_W * 2 ||
-                    (jd.height >> scale) > TF_DISP_H * 2))
+                   ((jd.width >> scale) > s_media_w * 2 ||
+                    (jd.height >> scale) > s_media_h * 2))
                 scale++;
             ctx.sw = (int)jd.width >> scale;
             ctx.sh = (int)jd.height >> scale;
@@ -383,7 +392,7 @@ static void png_task(void *arg)
         const char *err = NULL;
         uint16_t *pixels = NULL;
         int tw = 0, th = 0;
-        if (muse_png_decode(f, TF_DISP_W, TF_DISP_H, &pixels, &tw, &th,
+        if (muse_png_decode(f, s_media_w, s_media_h, &pixels, &tw, &th,
                             &err) != 0) {
             done->err = err ? err : "图片损坏或格式不对";
         } else {
@@ -488,7 +497,7 @@ static void player_hide(void);
 static void mp3_show_bar(void)
 {
     if (!s_play_bar) return;
-    lv_obj_set_size(s_list, 304, 92);
+    lv_obj_set_size(s_list, TF_X(304), TF_Y(92));
     lv_obj_clear_flag(s_play_bar, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -496,7 +505,7 @@ static void mp3_hide_bar(void)
 {
     if (!s_play_bar) return;
     lv_obj_add_flag(s_play_bar, LV_OBJ_FLAG_HIDDEN);
-    if (s_list) lv_obj_set_size(s_list, 304, 132);
+    if (s_list) lv_obj_set_size(s_list, TF_X(304), TF_Y(132));
 }
 
 static void player_show(void)
@@ -508,7 +517,20 @@ static void player_show(void)
     lv_obj_move_foreground(s_player);
     char disp[MP3_NAME_MAX];
     muse_tf_sanitize_name(disp, sizeof(disp), s_mp3_name);
+    lv_obj_set_style_text_font(s_pl_name, muse_tf_font(&lv_font_montserrat_20), 0);
+    lv_obj_set_width(s_pl_name, s_media_w - TF_X(24));
+    lv_obj_set_style_transform_scale_x(s_pl_name, 256, 0);
+    lv_obj_set_style_transform_scale_y(s_pl_name, 256, 0);
+    /* The 20 px title is sized for 320 px. Make it a readable 25 px on the
+     * 480 px AMOLED, while preserving the Chinese fallback chain. */
+    int title_scale = s_media_w >= 480 ? 320 : 256;
+    lv_obj_set_style_transform_scale_x(s_pl_name, title_scale, 0);
+    lv_obj_set_style_transform_scale_y(s_pl_name, title_scale, 0);
+    lv_obj_set_style_transform_pivot_x(s_pl_name, 0, 0);
+    lv_obj_set_style_transform_pivot_y(s_pl_name, 0, 0);
     lv_label_set_text(s_pl_name, disp);
+    lv_obj_set_style_text_font(s_pl_toggle_lbl,
+                               muse_tf_font(&lv_font_montserrat_14), 0);
     lv_label_set_text(s_pl_toggle_lbl, s_mp3_paused ? "播放" : "暂停");
     if (s_pl_vol) {
         lv_slider_set_value(s_pl_vol, muse_settings_volume(), LV_ANIM_OFF);
@@ -578,8 +600,11 @@ static void mp3_task(void *arg)
     uint32_t gen = job->gen;
     mp3_done_t *done = malloc(sizeof(*done));
     if (!done) {
+        ESP_LOGE(TAG, "mp3 stopped: no completion memory");
         free(job);
+        s_mp3_task = NULL;
         vTaskDelete(NULL);
+        return;
     }
     done->gen = gen;
     done->finished = false;
@@ -612,6 +637,7 @@ static void mp3_task(void *arg)
         uint32_t step = 0;               /* set from the first frame's hz */
         size_t out_len = 0;
         bool stopped = false;
+        const char *stop_reason = "user stop";
         bool eof_done = false;   /* input exhausted: a natural finish */
         while (!stopped) {
             if (s_mp3_stop) break;
@@ -619,10 +645,12 @@ static void mp3_task(void *arg)
                 vTaskDelay(pdMS_TO_TICKS(100));
                 continue;
             }
-            /* Muse started talking: stop, don't mix with the reply. */
-            if (muse_state_mode(NULL) != MUSE_MODE_IDLE ||
+            /* Only actual Muse audio or an active microphone must preempt
+             * local playback. UI status can transiently be THINKING while
+             * the idle capture loop runs, which must not stop an MP3. */
+            if (muse_state_mode(NULL) == MUSE_MODE_SPEAKING ||
                 muse_voice_mic_live()) {
-                ESP_LOGI(TAG, "mp3 stopped: Muse voice active");
+                stop_reason = "Muse audio/mic active";
                 break;
             }
             if (in_len < 4096 && !eof) {
@@ -681,7 +709,10 @@ static void mp3_task(void *arg)
                                         MUSE_AUDIO_CHUNK - out_len);
                 out_len += n;
                 if (out_len < MUSE_AUDIO_CHUNK) break;
-                if (muse_audio_write(out, MUSE_AUDIO_CHUNK) != ESP_OK) {
+                esp_err_t err = muse_audio_write(out, MUSE_AUDIO_CHUNK);
+                if (err != ESP_OK) {
+                    stop_reason = "audio output failure";
+                    ESP_LOGW(TAG, "mp3 audio write failed: %s", esp_err_to_name(err));
                     stopped = true;
                     break;
                 }
@@ -696,7 +727,7 @@ static void mp3_task(void *arg)
         /* Drain the tail: a few copies of the last sample give the
          * resampler the one-sample lookahead it needs to emit what
          * is left, then write the final partial chunk. */
-        if (!s_mp3_stop && mono_len > 0) {
+        if (!s_mp3_stop && !stopped && mono_len > 0) {
             int16_t last = in[mono_len - 1];
             for (int i = 0; i < 4 && mono_len < MP3_MONO_CAP; i++)
                 in[mono_len++] = last;
@@ -706,19 +737,32 @@ static void mp3_task(void *arg)
                                         MUSE_AUDIO_CHUNK - out_len);
                 out_len += n;
                 if (out_len < MUSE_AUDIO_CHUNK) break;
-                if (muse_audio_write(out, MUSE_AUDIO_CHUNK) != ESP_OK)
+                if (muse_audio_write(out, MUSE_AUDIO_CHUNK) != ESP_OK) {
+                    stop_reason = "audio output failure while draining";
+                    stopped = true;
                     break;
+                }
                 s_mp3_out += MUSE_AUDIO_CHUNK;
                 out_len = 0;
             }
             if (out_len > 0) {
-                if (muse_audio_write(out, out_len) == ESP_OK)
+                if (muse_audio_write(out, out_len) == ESP_OK) {
                     s_mp3_out += (uint32_t)out_len;
+                } else {
+                    stop_reason = "audio output failure while draining";
+                    stopped = true;
+                }
             }
         }
         /* Only an exhausted input counts as a natural finish: a stop
          * or a Muse interruption must not auto-advance. */
-        done->finished = eof_done && !s_mp3_stop;
+        done->finished = eof_done && !s_mp3_stop && !stopped;
+        if (!done->finished) {
+            if (s_mp3_stop) stop_reason = "user stop";
+            ESP_LOGI(TAG, "mp3 stopped: %s (%lu/%lu input bytes, %lu output samples)",
+                     stop_reason, (unsigned long)s_mp3_bytes,
+                     (unsigned long)s_mp3_total, (unsigned long)s_mp3_out);
+        }
     }
 cleanup:
     if (f) fclose(f);
@@ -766,6 +810,8 @@ static void on_player_toggle_click(lv_event_t *e)
     (void)e;
     if (!s_mp3_playing) return;
     s_mp3_paused = !s_mp3_paused;
+    lv_obj_set_style_text_font(s_pl_toggle_lbl,
+                               muse_tf_font(&lv_font_montserrat_14), 0);
     lv_label_set_text(s_pl_toggle_lbl, s_mp3_paused ? "播放" : "暂停");
 }
 
@@ -902,11 +948,17 @@ static bool mp3_next(int delta)
 
 static bool mp3_start(const char *path, const char *name)
 {
-    /* Don't start over Muse's own audio. */
-    if (muse_state_mode(NULL) != MUSE_MODE_IDLE || muse_voice_mic_live())
+    /* Don't start over Muse's actual audio or microphone capture. A passive
+     * UI status such as THINKING is not a competing audio stream. */
+    if (muse_state_mode(NULL) == MUSE_MODE_SPEAKING || muse_voice_mic_live()) {
+        ESP_LOGW(TAG, "mp3 start rejected: Muse audio/mic active");
         return false;
+    }
     struct stat st;
-    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return false;
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
+        ESP_LOGW(TAG, "mp3 start rejected: not a regular file: %s", path);
+        return false;
+    }
     /* Stop any current playback first, and wait for its task to leave
      * the codec: two writers to muse_audio_write must never overlap. */
     mp3_stop_task();
@@ -924,7 +976,10 @@ static bool mp3_start(const char *path, const char *name)
     snprintf(s_mp3_name, sizeof(s_mp3_name), "%s", name);
     mp3_scan_playlist(path, name);
     mp3_job_t *job = malloc(sizeof(*job));
-    if (!job) return false;
+    if (!job) {
+        ESP_LOGE(TAG, "mp3 start rejected: no job memory");
+        return false;
+    }
     snprintf(job->path, sizeof(job->path), "%s", path);
     job->gen = s_mp3_gen;
     TaskHandle_t created = NULL;
@@ -934,6 +989,7 @@ static bool mp3_start(const char *path, const char *name)
                             MALLOC_CAP_SPIRAM) != pdPASS) {
         free(job);
         s_mp3_task = NULL;
+        ESP_LOGE(TAG, "mp3 start rejected: task creation failed");
         return false;
     }
     s_mp3_task = created;
@@ -949,24 +1005,36 @@ static bool mp3_start(const char *path, const char *name)
 
 void muse_tf_media_init(lv_obj_t *tile, lv_obj_t *list)
 {
+    lv_obj_update_layout(tile);
+    s_media_w = lv_obj_get_width(tile);
+    s_media_h = lv_obj_get_height(tile);
+    lv_display_t *display = lv_display_get_default();
+    if (display) {
+        int display_w = lv_display_get_horizontal_resolution(display);
+        int display_h = lv_display_get_vertical_resolution(display);
+        if (display_w > s_media_w) s_media_w = display_w;
+        if (display_h > s_media_h) s_media_h = display_h;
+    }
+    if (s_media_w < 320) s_media_w = 320;
+    if (s_media_h < 240) s_media_h = 240;
     s_list = list;
 
     /* Now-playing bar: hidden until a file plays. It takes the bottom
      * of the tile, and the list shrinks above it. */
     s_play_bar = lv_obj_create(tile);
     lv_obj_remove_style_all(s_play_bar);
-    lv_obj_set_pos(s_play_bar, 8, 196);
-    lv_obj_set_size(s_play_bar, 304, 36);
+    lv_obj_set_pos(s_play_bar, TF_X(8), s_media_h - TF_Y(44));
+    lv_obj_set_size(s_play_bar, TF_X(304), TF_Y(36));
     lv_obj_set_style_bg_color(s_play_bar, lv_color_hex(COL_PANEL), 0);
     lv_obj_set_style_bg_opa(s_play_bar, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(s_play_bar, 6, 0);
     s_play_lbl = media_label(s_play_bar, &lv_font_montserrat_14, COL_TEXT,
                              8, 3);
-    lv_obj_set_width(s_play_lbl, 216);
+    lv_obj_set_width(s_play_lbl, TF_X(216));
     lv_label_set_long_mode(s_play_lbl, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_t *stop = lv_button_create(s_play_bar);
-    lv_obj_set_pos(stop, 232, 3);
-    lv_obj_set_size(stop, 64, 20);
+    lv_obj_set_pos(stop, TF_X(232), TF_Y(3));
+    lv_obj_set_size(stop, TF_X(64), TF_Y(20));
     lv_obj_set_style_bg_color(stop, lv_color_hex(0x7a2e2e), 0);
     lv_obj_set_style_radius(stop, 6, 0);
     lv_obj_t *stop_lbl = lv_label_create(stop);
@@ -977,8 +1045,8 @@ void muse_tf_media_init(lv_obj_t *tile, lv_obj_t *list)
     lv_obj_center(stop_lbl);
     lv_obj_add_event_cb(stop, on_play_stop_click, LV_EVENT_CLICKED, NULL);
     s_play_prog = lv_bar_create(s_play_bar);
-    lv_obj_set_pos(s_play_prog, 8, 24);
-    lv_obj_set_size(s_play_prog, 288, 8);
+    lv_obj_set_pos(s_play_prog, TF_X(8), TF_Y(24));
+    lv_obj_set_size(s_play_prog, TF_X(288), TF_Y(8));
     lv_obj_set_style_bg_color(s_play_prog, lv_color_hex(COL_LINE),
                               LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_play_prog, lv_color_hex(COL_ACCENT),
@@ -992,15 +1060,15 @@ void muse_tf_media_init(lv_obj_t *tile, lv_obj_t *list)
     /* Image viewer overlay: full tile, black, above everything else. */
     s_view = lv_obj_create(tile);
     lv_obj_remove_style_all(s_view);
-    lv_obj_set_pos(s_view, 0, 0);
-    lv_obj_set_size(s_view, TF_DISP_W, TF_DISP_H);
+    lv_obj_set_pos(s_view, TF_X(0), TF_Y(0));
+    lv_obj_set_size(s_view, lv_pct(100), lv_pct(100));
     lv_obj_set_style_bg_color(s_view, lv_color_hex(0x000000), 0);
     lv_obj_set_style_bg_opa(s_view, LV_OPA_COVER, 0);
     s_view_img = lv_image_create(s_view);
     lv_obj_remove_flag(s_view_img, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(s_view_img, LV_OBJ_FLAG_HIDDEN);
     s_view_msg = media_label(s_view, &lv_font_montserrat_14, COL_TEXT, 0, 0);
-    lv_obj_set_width(s_view_msg, 280);
+    lv_obj_set_width(s_view_msg, TF_X(280));
     lv_obj_set_style_text_align(s_view_msg, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(s_view_msg, LV_ALIGN_CENTER, 0, 0);
     lv_obj_add_event_cb(s_view, on_view_click, LV_EVENT_CLICKED, NULL);
@@ -1009,23 +1077,26 @@ void muse_tf_media_init(lv_obj_t *tile, lv_obj_t *list)
     /* Player overlay: full tile, above the list and the mini bar. */
     s_player = lv_obj_create(tile);
     lv_obj_remove_style_all(s_player);
-    lv_obj_set_pos(s_player, 0, 0);
-    lv_obj_set_size(s_player, TF_DISP_W, TF_DISP_H);
+    lv_obj_set_pos(s_player, TF_X(0), TF_Y(0));
+    lv_obj_set_size(s_player, lv_pct(100), lv_pct(100));
     lv_obj_set_style_bg_color(s_player, lv_color_hex(COL_BG), 0);
     lv_obj_set_style_bg_opa(s_player, LV_OPA_COVER, 0);
+    /* Playback enlarges this title slightly on the 480 px panel. Keeping
+     * its initial transform neutral avoids a stale transform before a track
+     * has first been opened. */
     s_pl_name = media_label(s_player, &lv_font_montserrat_20, COL_TEXT,
                             12, 8);
-    lv_obj_set_width(s_pl_name, 296);
+    lv_obj_set_width(s_pl_name, s_media_w - TF_X(24));
     /* media_label strips SCROLLABLE, but the circular scroll below
      * animates the label's content offset, which needs it back. */
     lv_obj_add_flag(s_pl_name, LV_OBJ_FLAG_SCROLLABLE);
     lv_label_set_long_mode(s_pl_name, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
     s_pl_sub = media_label(s_player, &lv_font_montserrat_14, COL_DIM,
                            12, 40);
-    lv_obj_set_width(s_pl_sub, 296);
+    lv_obj_set_width(s_pl_sub, s_media_w - TF_X(24));
     s_pl_prog = lv_bar_create(s_player);
-    lv_obj_set_pos(s_pl_prog, 12, 64);
-    lv_obj_set_size(s_pl_prog, 296, 10);
+    lv_obj_set_pos(s_pl_prog, TF_X(12), TF_Y(64));
+    lv_obj_set_size(s_pl_prog, TF_X(296), TF_Y(10));
     lv_obj_set_style_bg_color(s_pl_prog, lv_color_hex(COL_LINE),
                               LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_pl_prog, lv_color_hex(COL_ACCENT),
@@ -1033,9 +1104,13 @@ void muse_tf_media_init(lv_obj_t *tile, lv_obj_t *list)
     lv_bar_set_range(s_pl_prog, 0, 100);
     lv_bar_set_value(s_pl_prog, 0, LV_ANIM_OFF);
     s_pl_el = media_label(s_player, &lv_font_montserrat_14, COL_DIM, 12, 80);
-    lv_obj_set_width(s_pl_el, 100);
+    lv_obj_set_width(s_pl_el, TF_X(100));
     s_pl_tot = media_label(s_player, &lv_font_montserrat_14, COL_DIM, 208, 80);
-    lv_obj_set_width(s_pl_tot, 100);
+    lv_obj_set_width(s_pl_tot, TF_X(100));
+    /* Right alignment and a transformed label width make the total time run
+     * beyond the 480 px edge. Keep the compact numeric times unscaled. */
+    lv_obj_set_style_transform_scale_x(s_pl_tot, 256, 0);
+    lv_obj_set_style_transform_scale_y(s_pl_tot, 256, 0);
     lv_obj_set_style_text_align(s_pl_tot, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_t *prev = media_button(s_player, 12, 104, 88, 40, "上一首",
                                   &lv_font_montserrat_14, COL_PANEL);
@@ -1052,8 +1127,8 @@ void muse_tf_media_init(lv_obj_t *tile, lv_obj_t *list)
                                     &lv_font_montserrat_14, COL_PANEL);
     lv_obj_add_event_cb(vminus, on_vol_minus_click, LV_EVENT_CLICKED, NULL);
     s_pl_vol = lv_slider_create(s_player);
-    lv_obj_set_pos(s_pl_vol, 60, 158);
-    lv_obj_set_size(s_pl_vol, 200, 24);
+    lv_obj_set_pos(s_pl_vol, TF_X(60), TF_Y(158));
+    lv_obj_set_size(s_pl_vol, TF_X(200), TF_Y(24));
     lv_obj_set_style_bg_color(s_pl_vol, lv_color_hex(COL_LINE),
                               LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_pl_vol, lv_color_hex(COL_ACCENT),
@@ -1073,7 +1148,7 @@ void muse_tf_media_init(lv_obj_t *tile, lv_obj_t *list)
     lv_obj_add_event_cb(vplus, on_vol_plus_click, LV_EVENT_CLICKED, NULL);
     s_pl_vol_lbl = media_label(s_player, &lv_font_montserrat_14, COL_DIM,
                                12, 188);
-    lv_obj_set_width(s_pl_vol_lbl, 296);
+    lv_obj_set_width(s_pl_vol_lbl, TF_X(296));
     lv_obj_set_style_text_align(s_pl_vol_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_t *back = media_button(s_player, 12, 212, 140, 24, "返回列表",
                                   &lv_font_montserrat_14, COL_PANEL);
@@ -1126,9 +1201,11 @@ void muse_tf_media_tick(void)
     if (!s_active) return;
     if (!s_mp3_playing || !s_play_bar) return;
     char buf[192];
+    char disp_name[MP3_NAME_MAX];
+    muse_tf_sanitize_name(disp_name, sizeof(disp_name), s_mp3_name);
     unsigned el = s_mp3_out / MUSE_AUDIO_RATE;
     snprintf(buf, sizeof(buf), "%s %u:%02u | %s",
-             s_mp3_paused ? "已暂停" : "播放中", el / 60, el % 60, s_mp3_name);
+             s_mp3_paused ? "已暂停" : "播放中", el / 60, el % 60, disp_name);
     lv_label_set_text(s_play_lbl, buf);
     int pct = 0;
     if (s_mp3_total > 0) {
@@ -1164,6 +1241,8 @@ void muse_tf_media_tick(void)
     }
     lv_label_set_text(s_pl_tot, buf);
     lv_bar_set_value(s_pl_prog, pct, LV_ANIM_OFF);
+    lv_obj_set_style_text_font(s_pl_toggle_lbl,
+                               muse_tf_font(&lv_font_montserrat_14), 0);
     lv_label_set_text(s_pl_toggle_lbl, s_mp3_paused ? "播放" : "暂停");
     /* Keep the slider in step with the system volume, unless the
      * user is dragging it right now. */

@@ -61,6 +61,12 @@
 #include "muse_type.h"
 #include "muse_ui.h"
 #include "muse_home.h"
+#if CONFIG_MUSE_KOMARI_PAGE
+#include "muse_komari.h"
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+#include "muse_xiaozhi.h"
+#endif
 #include "muse_vol_show.h"
 #include "muse_voice.h"
 #include "muse_wakeword_glue.h"
@@ -283,6 +289,9 @@ static bool s_going_back;
 /* Home values. */
 static lv_obj_t *s_home_wifi, *s_home_muse, *s_home_ble, *s_home_sound, *s_home_sleep, *s_home_battery, *s_about;
 static lv_obj_t *s_home_talk, *s_home_about, *s_home_power, *s_home_dev, *s_home_pass, *s_home_pass_val;
+#if CONFIG_MUSE_TTS_LOCAL
+static lv_obj_t *s_home_tts;
+#endif
 static lv_obj_t *s_home_restart;
 static lv_obj_t *s_home_face;   /* Watch face */
 static int64_t s_power_armed_us, s_restart_armed_us;
@@ -326,6 +335,9 @@ static lv_obj_t *s_spk_mute;   /* the muted-speaker icon on the Speaker row whil
 static lv_obj_t *s_spk_sw, *s_vol_val, *s_vol_sl, *s_gain_val, *s_gain_sl, *s_bright_val, *s_bright_sl, *s_mic_bar, *s_mic_val;
 static bool s_vol_live, s_gain_live;   /* a drag set it live and hasn't ended (saved or put back) */
 static lv_obj_t *s_text_val, *s_text_sl;
+#if CONFIG_MUSE_TTS_LOCAL
+static lv_obj_t *s_tts, *s_tts_local_check, *s_tts_volcano_check, *s_tts_key_val;
+#endif
 #if CONFIG_MUSE_WAKEWORD_ENABLE
 static lv_obj_t *s_wake_sw;
 #endif
@@ -348,6 +360,43 @@ static int s_chg_shown = -1;
 static const char *const ROTATION_NAMES[] = { "Upright", "90\xc2\xb0 clockwise", "Upside down", "90\xc2\xb0 counterclockwise" };
 static lv_obj_t *s_rot_checks[4], *s_rot_popup, *s_rot_btn_lbl;
 static int s_rot_pending;
+
+/* Custom features (City, Komari, Xiaozhi); each page exists only when its build option is on. */
+#if CONFIG_MUSE_HOME_PAGE
+static lv_obj_t *s_city, *s_home_city;
+static lv_obj_t *s_city_checks[MUSE_HOME_CITY_MAX];
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+static lv_obj_t *s_komari, *s_home_komari;
+static lv_obj_t *s_komari_url_val, *s_komari_rot_val, *s_komari_note;
+static lv_obj_t *s_rotate;
+static lv_obj_t *s_rotate_checks[5];
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+static lv_obj_t *s_xiaozhi, *s_home_xiaozhi;
+static lv_obj_t *s_xiaozhi_url_val, *s_xiaozhi_note;
+#endif
+
+/* Custom-feature page definitions live here because Komari's rotation page
+ * is a child page, while the builders below supply their implementations. */
+#if CONFIG_MUSE_HOME_PAGE
+static void build_city_page(lv_obj_t *tile);
+static const page_t CITY = { &s_city, build_city_page, NULL };
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+static void build_komari_page(lv_obj_t *tile);
+static void build_rotate_page(lv_obj_t *tile);
+static const page_t KOMARI = { &s_komari, build_komari_page, NULL };
+static const page_t KOMARI_ROTATE = { &s_rotate, build_rotate_page, &KOMARI };
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+static void build_xiaozhi_page(lv_obj_t *tile);
+static const page_t XIAOZHI = { &s_xiaozhi, build_xiaozhi_page, NULL };
+#endif
+#if CONFIG_MUSE_TTS_LOCAL
+static void build_tts_page(lv_obj_t *tile);
+static const page_t TTS = { &s_tts, build_tts_page, NULL };
+#endif
 
 /* Battery page. */
 static lv_obj_t *s_batt_status, *s_batt_level, *s_batt_drain, *s_batt_full, *s_batt_off, *s_batt_slept, *s_batt_wakes,
@@ -998,6 +1047,18 @@ static void drop(lv_obj_t *p)
     lv_obj_t **const pages[] = { &s_wifi, &s_muse, &s_ble, &s_sound, &s_sleep, &s_battery, &s_power, &s_text,
                                  &s_talk, &s_aboutp, &s_dev, &s_tests, &s_vib, &s_passp, &s_pass_lockp,
                                  &s_facep, &s_proxy,
+#if CONFIG_MUSE_HOME_PAGE
+                                 &s_city,
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+                                 &s_komari, &s_rotate,
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+                                 &s_xiaozhi,
+#endif
+#if CONFIG_MUSE_TTS_LOCAL
+                                 &s_tts,
+#endif
 #if CONFIG_MUSE_WIFI_PORTAL
                                  &s_portal,
 #endif
@@ -1028,6 +1089,18 @@ static void drop_all_but(lv_obj_t *keep)
     lv_obj_t **const pages[] = { &s_wifi, &s_muse, &s_ble, &s_sound, &s_sleep, &s_battery, &s_power, &s_text,
                                  &s_talk, &s_aboutp, &s_dev, &s_tests, &s_vib, &s_passp, &s_pass_lockp,
                                  &s_facep, &s_proxy,
+#if CONFIG_MUSE_HOME_PAGE
+                                 &s_city,
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+                                 &s_komari, &s_rotate,
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+                                 &s_xiaozhi,
+#endif
+#if CONFIG_MUSE_TTS_LOCAL
+                                 &s_tts,
+#endif
 #if CONFIG_MUSE_WIFI_PORTAL
                                  &s_portal,
 #endif
@@ -2315,6 +2388,203 @@ static void tick_sound(void)
     muse_theme_set_style_bg_color(s_mic_bar, lv_color_hex(color), LV_PART_INDICATOR);
     set_val(s_mic_val, "%d dBFS", (int)db);
 }
+
+/* ---------- Reply voice ---------- */
+#if CONFIG_MUSE_TTS_LOCAL
+
+static void tick_tts(void)
+{
+    bool volcano = muse_settings_tts_volcano();
+    if (s_tts_local_check) {
+        set_text(s_tts_local_check, volcano ? "" : LV_SYMBOL_OK);
+    }
+    if (s_tts_volcano_check) {
+        set_text(s_tts_volcano_check, volcano ? LV_SYMBOL_OK : "");
+    }
+    if (s_tts_key_val) {
+        set_text(s_tts_key_val, muse_settings_tts_volcano_key_set() ? "Saved" : "Not set");
+    }
+}
+
+static void on_tts_choice(lv_event_t *e)
+{
+    bool volcano = (intptr_t)lv_event_get_user_data(e) != 0;
+    if (muse_settings_set_tts_volcano(volcano) == ESP_OK) {
+        tick_tts();
+    }
+}
+
+static void on_tts_key_done(const char *key)
+{
+    if (muse_settings_set_tts_volcano_key(key) == ESP_OK) {
+        tick_tts();
+    }
+}
+
+static void on_tts_key(lv_event_t *e)
+{
+    (void)e;
+    open_text("Volcano API key", "", true, MUSE_TTS_API_KEY_MAX, "Paste API key", on_tts_key_done, s_tts);
+}
+
+static void build_tts_page(lv_obj_t *tile)
+{
+    lv_obj_t *list;
+    s_tts = page(tile, "Muse reply voice", true, &list);
+    note(list, "Choose the voice Muse uses for spoken replies.");
+    row(list, NULL, "ESP32 local Chinese", &s_tts_local_check, on_tts_choice, (void *)(intptr_t)0);
+    note(list, "Offline Chinese TTS. No network or API key.");
+    row(list, NULL, "Volcano TTS", &s_tts_volcano_check, on_tts_choice, (void *)(intptr_t)1);
+    row(list, LV_SYMBOL_EDIT, "Volcano API key", &s_tts_key_val, on_tts_key, NULL);
+    note(list, "The Volcano key is saved only on this device.");
+    tick_tts();
+}
+#endif
+
+/* ---------- City ---------- */
+#if CONFIG_MUSE_HOME_PAGE
+
+static void tick_city(void)
+{
+    int n = muse_home_city_count();
+    int cur = muse_home_city_index();
+    if (n > MUSE_HOME_CITY_MAX) {
+        n = MUSE_HOME_CITY_MAX;
+    }
+    for (int i = 0; i < n; i++) {
+        set_text(s_city_checks[i], i == cur ? LV_SYMBOL_OK : "");
+    }
+}
+
+static void on_city_choice(lv_event_t *e)
+{
+    muse_home_set_city((int)(intptr_t)lv_event_get_user_data(e));
+    tick_city();
+}
+
+static void build_city_page(lv_obj_t *tile)
+{
+    lv_obj_t *list;
+    s_city = page(tile, "City", true, &list);
+    note(list, "Weather on the home page is for:");
+    int n = muse_home_city_count();
+    if (n > MUSE_HOME_CITY_MAX) {
+        n = MUSE_HOME_CITY_MAX;
+    }
+    for (int i = 0; i < n; i++) {
+        row(list, NULL, muse_home_city_name_en(i), &s_city_checks[i], on_city_choice, (void *)(intptr_t)i);
+        muse_theme_set_style_text_color(s_city_checks[i], lv_color_hex(COLOR_ACCENT), 0);
+    }
+    tick_city();
+}
+#endif
+
+/* ---------- Komari ---------- */
+#if CONFIG_MUSE_KOMARI_PAGE
+
+static const int KOMARI_ROTATE_CHOICES[] = { 5, 10, 15, 30, 60 };
+#define KOMARI_ROTATE_COUNT (int)(sizeof(KOMARI_ROTATE_CHOICES) / sizeof(KOMARI_ROTATE_CHOICES[0]))
+
+static void tick_komari(void)
+{
+    set_text(s_komari_url_val, muse_komari_url());
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%d s", muse_komari_rotate_s());
+    set_text(s_komari_rot_val, buf);
+    muse_komari_status(buf, sizeof(buf));
+    set_text(s_komari_note, buf);
+}
+
+static void tick_komari_rotate(void)
+{
+    int current = muse_komari_rotate_s();
+    for (int i = 0; i < KOMARI_ROTATE_COUNT; i++) {
+        set_text(s_rotate_checks[i], KOMARI_ROTATE_CHOICES[i] == current ? LV_SYMBOL_OK : "");
+    }
+}
+
+static void on_komari_rotate(lv_event_t *e)
+{
+    (void)e;
+    open_page(&KOMARI_ROTATE);
+}
+
+static void on_komari_url_done(const char *url)
+{
+    muse_komari_set_url(url);
+}
+
+static void on_komari_url(lv_event_t *e)
+{
+    (void)e;
+    open_text("Komari panel", muse_komari_url(), false, 127, "Panel base URL", on_komari_url_done, s_komari);
+}
+
+static void on_komari_rotate_choice(lv_event_t *e)
+{
+    int choice = (int)(intptr_t)lv_event_get_user_data(e);
+    if (choice >= 0 && choice < KOMARI_ROTATE_COUNT) {
+        muse_komari_set_rotate_s(KOMARI_ROTATE_CHOICES[choice]);
+        tick_komari_rotate();
+    }
+}
+
+static void build_komari_page(lv_obj_t *tile)
+{
+    lv_obj_t *list;
+    s_komari = page(tile, "Komari", true, &list);
+    row(list, LV_SYMBOL_EDIT, "Panel URL", &s_komari_url_val, on_komari_url, NULL);
+    row(list, LV_SYMBOL_LIST, "Rotate", &s_komari_rot_val, on_komari_rotate, NULL);
+    s_komari_note = note(list, "");
+    tick_komari();
+}
+
+static void build_rotate_page(lv_obj_t *tile)
+{
+    lv_obj_t *list;
+    s_rotate = page(tile, "Rotate", true, &list);
+    note(list, "Seconds per server on the Komari page:");
+    for (int i = 0; i < KOMARI_ROTATE_COUNT; i++) {
+        char label[8];
+        snprintf(label, sizeof(label), "%d s", KOMARI_ROTATE_CHOICES[i]);
+        row(list, NULL, label, &s_rotate_checks[i], on_komari_rotate_choice, (void *)(intptr_t)i);
+        muse_theme_set_style_text_color(s_rotate_checks[i], lv_color_hex(COLOR_ACCENT), 0);
+    }
+    tick_komari_rotate();
+}
+#endif
+
+/* ---------- Xiaozhi ---------- */
+#if CONFIG_MUSE_XIAOZHI_PAGE
+
+static void tick_xiaozhi(void)
+{
+    set_text(s_xiaozhi_url_val, muse_xiaozhi_ota_url());
+    char buf[96];
+    muse_xiaozhi_status(buf, sizeof(buf));
+    set_text(s_xiaozhi_note, buf);
+}
+
+static void on_xiaozhi_url_done(const char *url)
+{
+    muse_xiaozhi_set_ota_url(url);
+}
+
+static void on_xiaozhi_url(lv_event_t *e)
+{
+    (void)e;
+    open_text("Xiaozhi OTA", muse_xiaozhi_ota_url(), false, 127, "OTA URL", on_xiaozhi_url_done, s_xiaozhi);
+}
+
+static void build_xiaozhi_page(lv_obj_t *tile)
+{
+    lv_obj_t *list;
+    s_xiaozhi = page(tile, "Xiaozhi", true, &list);
+    row(list, LV_SYMBOL_EDIT, "OTA URL", &s_xiaozhi_url_val, on_xiaozhi_url, NULL);
+    s_xiaozhi_note = note(list, "");
+    tick_xiaozhi();
+}
+#endif
 
 /* ---------- Display (brightness and the screen timeout) ---------- */
 
@@ -3940,6 +4210,18 @@ static void build_home(lv_obj_t *tile)
     }
 #endif
     icon_row(list, MUSE_ICON_HOME, "Muse", &s_home_muse, on_nav, (void *)&MUSE);
+#if CONFIG_MUSE_HOME_PAGE
+    icon_row(list, MUSE_ICON_HOME, "City", &s_home_city, on_nav, (void *)&CITY);
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+    icon_row(list, MUSE_ICON_DISPLAY, "Komari", &s_home_komari, on_nav, (void *)&KOMARI);
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+    icon_row(list, MUSE_ICON_MIC, "Xiaozhi", &s_home_xiaozhi, on_nav, (void *)&XIAOZHI);
+#endif
+#if CONFIG_MUSE_TTS_LOCAL
+    icon_row(list, MUSE_ICON_VOLUME_UP, "Reply voice", &s_home_tts, on_nav, (void *)&TTS);
+#endif
 #if CONFIG_MUSE_APP_VIEW
     switch_row(list, "Run apps", muse_settings_apps_on(), on_apps_sw);
     if (muse_settings_apps_on()) {
@@ -4015,6 +4297,34 @@ static void tick_home(void)
         static const char *const SHORT[] = { "Both", "Screen", "Button" };
         set_text(s_home_talk, SHORT[muse_settings_talk_mode() % 3]);
     }
+#if CONFIG_MUSE_HOME_PAGE
+    if (s_home_city) {
+        set_text(s_home_city, muse_home_city_name_en(muse_home_city_index()));
+    }
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+    if (s_home_komari) {
+        if (muse_komari_node_count() > 0) {
+            char kbuf[24];
+            snprintf(kbuf, sizeof(kbuf), "%d nodes", muse_komari_node_count());
+            set_text(s_home_komari, kbuf);
+        } else {
+            set_text(s_home_komari, "");
+        }
+    }
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+    if (s_home_xiaozhi) {
+        char xbuf[32];
+        muse_xiaozhi_status(xbuf, sizeof(xbuf));
+        set_text(s_home_xiaozhi, xbuf);
+    }
+#endif
+#if CONFIG_MUSE_TTS_LOCAL
+    if (s_home_tts) {
+        set_text(s_home_tts, muse_settings_tts_volcano() ? "Volcano TTS" : "ESP32 local Chinese");
+    }
+#endif
 
     muse_power_t p = muse_state_power();
     char buf[96];
@@ -4102,6 +4412,18 @@ static const char *const BENCH_PAGES[][2] = {
     { "bluetooth", "bluetooth" }, { "sound", "sound" },    { "sleep", "display" }, { "display", "display" },
     { "battery", "battery" },  { "talk", "talk" },         { "about", "about" }, { "developer", "developer" },
     { "passcode", "passcode" }, { "watchface", "watchface" }, { "tests", "tests" }, { "vibration", "vibration" },
+#if CONFIG_MUSE_HOME_PAGE
+    { "city", "city" },
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+    { "komari", "komari" }, { "komari_rotate", "komari_rotate" },
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+    { "xiaozhi", "xiaozhi" },
+#endif
+#if CONFIG_MUSE_TTS_LOCAL
+    { "tts", "tts" },
+#endif
 #if CONFIG_MUSE_UI_THEME
     { "appearance", "appearance" },
 #endif
@@ -4209,6 +4531,24 @@ void muse_settings_ui_tick(bool visible)
         tick_sound();
     } else if (s_current == s_sleep) {
         tick_sleep();
+#if CONFIG_MUSE_HOME_PAGE
+    } else if (s_current == s_city) {
+        tick_city();
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+    } else if (s_current == s_komari) {
+        tick_komari();
+    } else if (s_current == s_rotate) {
+        tick_komari_rotate();
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+    } else if (s_current == s_xiaozhi) {
+        tick_xiaozhi();
+#endif
+#if CONFIG_MUSE_TTS_LOCAL
+    } else if (s_current == s_tts) {
+        tick_tts();
+#endif
     } else if (s_current == s_facep) {
         tick_face();
     } else if (s_current == s_battery) {
@@ -4248,6 +4588,18 @@ void muse_settings_ui_open(const char *name)
         { "sound", &SOUND }, { "display", &SLEEP }, { "talk", &TALK }, { "battery", &BATTERY },
         { "bluetooth", &BLE }, { "wifi", &WIFI }, { "muse", &MUSE }, { "about", &ABOUT }, { "developer", &DEV },
         { "passcode", &PASS }, { "watchface", &FACE },
+#if CONFIG_MUSE_HOME_PAGE
+        { "city", &CITY },
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+        { "komari", &KOMARI }, { "komari_rotate", &KOMARI_ROTATE },
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+        { "xiaozhi", &XIAOZHI },
+#endif
+#if CONFIG_MUSE_TTS_LOCAL
+        { "tts", &TTS },
+#endif
 #if CONFIG_MUSE_UI_THEME
         { "appearance", &APPEARANCE },
 #endif
@@ -4424,6 +4776,18 @@ const char *muse_settings_ui_page_name(void)
         { s_text, "text" }, { s_talk, "talk" }, { s_aboutp, "about" }, { s_dev, "developer" },
         { s_tests, "tests" }, { s_vib, "vibration" }, { s_passp, "passcode" }, { s_pass_lockp, "passcode_lock" },
         { s_facep, "watchface" }, { s_proxy, "proxy" },
+#if CONFIG_MUSE_HOME_PAGE
+        { s_city, "city" },
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+        { s_komari, "komari" }, { s_rotate, "komari_rotate" },
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+        { s_xiaozhi, "xiaozhi" },
+#endif
+#if CONFIG_MUSE_TTS_LOCAL
+        { s_tts, "tts" },
+#endif
 #if CONFIG_MUSE_UI_THEME
         { s_appearance, "appearance" },
 #endif

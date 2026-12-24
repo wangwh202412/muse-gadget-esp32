@@ -17,6 +17,15 @@
 #include "muse_theme_lvgl.h"
 #include "muse_ui.h"
 #include "muse_home.h"
+#if CONFIG_MUSE_KOMARI_PAGE
+#include "muse_komari.h"
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+#include "muse_xiaozhi.h"
+#endif
+#if CONFIG_MUSE_LICHUANG_SD
+#include "muse_tf.h"
+#endif
 #include "muse_swipe.h"
 #include "muse_mic_ring.h"
 #include "muse_touch.h"
@@ -192,6 +201,19 @@ static bool s_note_listening;   /* a toggled note is recording: keep its face up
  * read from any task (single word, benign if briefly stale). */
 static volatile bool s_face_active = true;
 static lv_obj_t *s_face;
+#if CONFIG_MUSE_XIAOZHI_PAGE
+static volatile bool s_xiaozhi_active;
+static lv_obj_t *s_xiaozhi;
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+static lv_obj_t *s_komari;
+#endif
+#if CONFIG_MUSE_LICHUANG_SD
+static lv_obj_t *s_tf;
+#endif
+#if CONFIG_MUSE_HOME_PAGE
+static lv_obj_t *s_wx_home;   /* the Home tile: clock, weather, AQI, forecast */
+#endif
 
 static void update_tileview_swipe(void)
 {
@@ -208,9 +230,16 @@ static void update_tileview_swipe(void)
 static void tile_changed_cb(lv_event_t *e)
 {
     lv_obj_t *tv = lv_event_get_target(e);
-    s_face_active = (lv_tileview_get_tile_active(tv) == s_face);
+    lv_obj_t *active = lv_tileview_get_tile_active(tv);
+    s_face_active = (active == s_face);
+#if CONFIG_MUSE_XIAOZHI_PAGE
+    s_xiaozhi_active = (active == s_xiaozhi);
+#endif
+#if CONFIG_MUSE_LICHUANG_SD
+    muse_tf_set_active(active == s_tf);
+#endif
 #if CONFIG_MUSE_LATEST_REPLY
-    muse_latest_reply_set_visible(lv_tileview_get_tile_active(tv) == muse_latest_reply_tile());
+    muse_latest_reply_set_visible(active == muse_latest_reply_tile());
 #endif
 }
 
@@ -247,9 +276,9 @@ bool muse_ui_volume_swiping(void)
 }
 static lv_obj_t *s_settings;
 static lv_obj_t *s_status;     /* the Status page, one swipe right of the home */
-/* Page dots, at most: the latest reply (CONFIG_MUSE_LATEST_REPLY), Status
- * (the v1.0 home), the face or home, Settings; s_ndots of them are made. */
-#define PAGE_DOTS 4
+/* Every optional tile adds a page dot: the latest reply, Komari, Xiaozhi,
+ * Status (on the v1.0 home), the face, TF and Settings: at most seven. */
+#define PAGE_DOTS 7
 static lv_obj_t *s_dots[PAGE_DOTS];
 static int s_ndots;
 /* The v1.0 home: the reference layout on every full-layout touch
@@ -259,6 +288,39 @@ static bool s_home;
 #else
 static const bool s_home = false;   /* the v1.0 home: builds with BLE gadget audio (muse_home_ui.h) */
 #endif
+
+/* The dot that stands for the active tile, in the same left-to-right order
+ * the tiles are built in build_screen(). */
+static int page_dot_index(lv_obj_t *active)
+{
+    int i = 0;
+#if CONFIG_MUSE_HOME_PAGE
+    if (s_wx_home && active == s_wx_home) return i;
+    if (s_wx_home) i++;
+#endif
+#if CONFIG_MUSE_LATEST_REPLY
+    if (active == muse_latest_reply_tile()) return i;
+    i++;
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+    if (active == s_komari) return i;
+    i++;
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+    if (active == s_xiaozhi) return i;
+    i++;
+#endif
+    if (s_status && active == s_status) return i;
+    if (s_status) i++;
+    if (active == s_face) return i;
+    i++;
+#if CONFIG_MUSE_LICHUANG_SD
+    if (active == s_tf) return i;
+    i++;
+#endif
+    return i;   /* Settings */
+}
+
 static muse_home_geom_t s_hg;
 static lv_obj_t *s_wifi_icon;
 static lv_obj_t *s_ble_icon;
@@ -2426,21 +2488,33 @@ static void apply_text_size(void)
  * paging, Settings, images and the wake cover keep their own touch handling. */
 static bool volume_swipe_allowed(void)
 {
-    if (!muse_board->audio_init || !s_face_active || !s_swipe_enabled ||
-        s_touch_talk_down || muse_state_asleep() || muse_menu_is_open() ||
-        s_image_dsc.data || !lv_obj_has_flag(s_pair, LV_OBJ_FLAG_HIDDEN) ||
-        !lv_obj_has_flag(s_cover, LV_OBJ_FLAG_HIDDEN) ||
-        (s_tv && lv_obj_get_scroll_x(s_tv) != lv_obj_get_x(s_face))) return false;
+    if (!muse_board->audio_init || !s_swipe_enabled || s_touch_talk_down ||
+        muse_state_asleep() || muse_menu_is_open()) {
+        return false;
+    }
+    if (s_face_active) {
+        if (s_image_dsc.data || !lv_obj_has_flag(s_pair, LV_OBJ_FLAG_HIDDEN) ||
+            !lv_obj_has_flag(s_cover, LV_OBJ_FLAG_HIDDEN) ||
+            (s_tv && lv_obj_get_scroll_x(s_tv) != lv_obj_get_x(s_face))) return false;
 #if CONFIG_MUSE_SMALL_FULL_REPLY
-    if (s_full_reply) return false;
+        if (s_full_reply) return false;
 #endif
 #if CONFIG_MUSE_VOICE_NOTE_TOGGLE
-    if (s_note_listening) return false;
+        if (s_note_listening) return false;
 #endif
 #if CONFIG_MUSE_VIDEO
-    if (muse_video_is_open()) return false;
+        if (muse_video_is_open()) return false;
 #endif
-    return true;
+        return true;
+    }
+#if CONFIG_MUSE_XIAOZHI_PAGE
+    /* Xiaozhi has no controls of its own: a vertical drag adjusts its shared
+     * playback volume without taking a horizontal tile swipe. */
+    if (s_xiaozhi_active) {
+        return !s_tv || lv_obj_get_scroll_x(s_tv) == lv_obj_get_x(s_xiaozhi);
+    }
+#endif
+    return false;
 }
 
 static void volume_hint_opacity(void *obj, int32_t opacity)
@@ -2593,22 +2667,40 @@ static void build_screen(void)
         lv_obj_set_style_bg_opa(s_tv, LV_OPA_COVER, 0);
         lv_obj_set_scrollbar_mode(s_tv, LV_SCROLLBAR_MODE_OFF);
         bool left_pages = s_home;   /* pages left of the face or home */
+        int col = 0;
 #if CONFIG_MUSE_LATEST_REPLY
         /* The latest reply first (column 0, muse_latest_reply.c); on the v1.0
          * home, Status between it and the home. */
         muse_latest_reply_build(s_tv, caption_font_for);
         left_pages = true;
-        if (s_home) {
-            s_status = lv_tileview_add_tile(s_tv, 1, 0, LV_DIR_HOR);
-        }
-        s_face = lv_tileview_add_tile(s_tv, s_home ? 2 : 1, 0, LV_DIR_HOR);
-#else
+        col = 1;
+#endif
+#if CONFIG_MUSE_HOME_PAGE
+        /* The Home page first, as the gadget's main page. */
+        s_wx_home = lv_tileview_add_tile(s_tv, col, 0, col ? LV_DIR_HOR : LV_DIR_RIGHT);
+        col++;
+        muse_wx_home_build(s_wx_home);
+        left_pages = true;
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+        s_komari = lv_tileview_add_tile(s_tv, col, 0, col ? LV_DIR_HOR : LV_DIR_RIGHT);
+        col++;
+        muse_komari_build(s_komari);
+        left_pages = true;
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+        s_xiaozhi = lv_tileview_add_tile(s_tv, col, 0, col ? LV_DIR_HOR : LV_DIR_RIGHT);
+        col++;
+        muse_xiaozhi_build(s_xiaozhi);
+        left_pages = true;
+#endif
         if (s_home) {
             /* Status <- swipe right - home - swipe left -> Settings. */
-            s_status = lv_tileview_add_tile(s_tv, 0, 0, LV_DIR_RIGHT);
+            s_status = lv_tileview_add_tile(s_tv, col, 0, col ? LV_DIR_HOR : LV_DIR_RIGHT);
+            col++;
         }
-        s_face = lv_tileview_add_tile(s_tv, s_home ? 1 : 0, 0, s_home ? LV_DIR_HOR : LV_DIR_RIGHT);
-#endif
+        s_face = lv_tileview_add_tile(s_tv, col, 0, col ? LV_DIR_HOR : LV_DIR_RIGHT);
+        col++;
         if (s_status) {
             lv_obj_set_scrollbar_mode(s_status, LV_SCROLLBAR_MODE_OFF);
             lv_obj_set_style_bg_color(s_status, lv_color_black(), 0);
@@ -2621,16 +2713,20 @@ static void build_screen(void)
          * shows as a different-coloured square around the character. */
         muse_theme_set_style_bg_color(s_face, lv_color_black(), 0);
         lv_obj_set_style_bg_opa(s_face, LV_OPA_COVER, 0);
-#if CONFIG_MUSE_LATEST_REPLY
-        s_settings = lv_tileview_add_tile(s_tv, s_home ? 3 : 2, 0, LV_DIR_LEFT);
-#else
-        s_settings = lv_tileview_add_tile(s_tv, s_home ? 2 : 1, 0, LV_DIR_LEFT);
+#if CONFIG_MUSE_LICHUANG_SD
+        s_tf = lv_tileview_add_tile(s_tv, col++, 0, LV_DIR_HOR);
+        muse_tf_build(s_tf);
 #endif
+        s_settings = lv_tileview_add_tile(s_tv, col++, 0, LV_DIR_LEFT);
         lv_obj_add_event_cb(s_tv, tile_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
         face = s_face;
         if (left_pages) {
             lv_obj_update_layout(s_tv);
+#if CONFIG_MUSE_HOME_PAGE
+            lv_tileview_set_tile(s_tv, s_wx_home ? s_wx_home : s_face, LV_ANIM_OFF);
+#else
             lv_tileview_set_tile(s_tv, s_face, LV_ANIM_OFF);   /* the face or home, between the pages left of it and Settings */
+#endif
         }
         if (muse_board->audio_init && !s_home) {
             /* Horizontal drags chain to the tileview; vertical drags belong
@@ -2640,6 +2736,14 @@ static void build_screen(void)
             lv_obj_remove_flag(face, LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_add_event_cb(face, on_volume_swipe, LV_EVENT_ALL, NULL);
         }
+#if CONFIG_MUSE_XIAOZHI_PAGE
+        if (muse_board->audio_init) {
+            /* The Xiaozhi page has no overlays of its own: a vertical drag
+             * adjusts the shared codec volume without taking a horizontal swipe. */
+            lv_obj_remove_flag(s_xiaozhi, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_add_event_cb(s_xiaozhi, on_volume_swipe, LV_EVENT_ALL, NULL);
+        }
+#endif
     }
 
     if (s_home) {
@@ -3412,7 +3516,20 @@ static void update_control_hints(muse_mode_t mode)
 {
     if (!s_ptt_hint) return;
     /* Don't obscure settings rows/keyboards with floating physical icons. */
-    bool settings = s_tv && lv_tileview_get_tile_active(s_tv) != s_face;   /* Settings or Status */
+    lv_obj_t *active = s_tv ? lv_tileview_get_tile_active(s_tv) : NULL;
+    bool settings = s_tv && active != s_face;   /* Settings, Status or Latest Reply */
+#if CONFIG_MUSE_HOME_PAGE
+    if (active == s_wx_home) settings = false;
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+    if (active == s_komari) settings = false;
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+    if (active == s_xiaozhi) settings = false;
+#endif
+#if CONFIG_MUSE_LICHUANG_SD
+    if (active == s_tf) settings = false;
+#endif
     settings = settings || muse_passcode_ui_locked_face() || muse_passcode_ui_covering();   /* locked: no key hints */
     lv_obj_t *const icons[3] = { s_ptt_hint, s_spk_hint, s_pwr_hint };
     for (int i = 0; i < 3; i++) {
@@ -3488,15 +3605,24 @@ static void build_overlays(void)
 
     build_volume_hint();
 
-    /* Page dots: Status, home, Settings on the v1.0 home; else face, Settings;
-     * the latest reply's first (CONFIG_MUSE_LATEST_REPLY). Sized and placed
-     * 8 px on a 20 px pitch at 466. */
-#if CONFIG_MUSE_LATEST_REPLY
-    const int latest = 1;
-#else
-    const int latest = 0;
+    /* One dot per built tile, in build_screen()'s left-to-right order. */
+    int ndots = 2 + ((s_home && s_status) ? 1 : 0);
+#if CONFIG_MUSE_HOME_PAGE
+    ndots++;
 #endif
-    s_ndots = s_tv ? latest + (s_home ? 3 : 2) : 0;
+#if CONFIG_MUSE_LATEST_REPLY
+    ndots++;
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+    ndots++;
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+    ndots++;
+#endif
+#if CONFIG_MUSE_LICHUANG_SD
+    ndots++;
+#endif
+    s_ndots = s_tv ? ndots : 0;
     muse_home_geom_t dg;
     muse_home_geom(s_w, s_h, muse_board->round, muse_board->corner_px, &dg);
     for (int i = 0; i < s_ndots; i++) {
@@ -3845,7 +3971,7 @@ static void update_chrome(float now)
         bool locked = muse_passcode_ui_locked_face();   /* locked: no Status, Settings or menus */
         s_swipe_enabled = (!page || !subpage) && !muse_home_holding() && !call && !locked;
         update_tileview_swipe();   /* nor while the screen mic, a volume swipe or a toggled note holds it */
-        int dot = page ? s_ndots - 1 : active == s_face ? s_ndots - 2 : active == s_status ? s_ndots - 3 : 0;
+        int dot = page ? s_ndots - 1 : page_dot_index(active);
         bool bench = muse_home_bench_shown();   /* the "Bench" mark takes their place */
         int shown = dot * 2 + (page && subpage) + (locked ? 8 : 0) + (bench ? 16 : 0);
         if (shown != s_shown_page) {
@@ -3869,9 +3995,21 @@ static void update_chrome(float now)
 #if CONFIG_MUSE_LATEST_REPLY
         reading = active == muse_latest_reply_tile();
 #endif
-        if (active != s_face && !reading && ui_inactive_ms() > MENU_IDLE_CLOSE_MS) {
+        bool at_main = false;
+#if CONFIG_MUSE_HOME_PAGE
+        at_main = (s_wx_home && active == s_wx_home);
+#endif
+        if (active != s_face && !at_main && !reading && ui_inactive_ms() > MENU_IDLE_CLOSE_MS) {
             muse_settings_ui_go_home();
+#if CONFIG_MUSE_HOME_PAGE
+            if (s_wx_home) {
+                lv_tileview_set_tile(s_tv, s_wx_home, LV_ANIM_OFF);
+            } else {
+                muse_ui_show_face();
+            }
+#else
             muse_ui_show_face();
+#endif
         }
     }
 
@@ -4725,16 +4863,29 @@ static void on_settings_prompt_frame(lv_event_t *e)
 #if LV_USE_SNAPSHOT
 static volatile int s_bench_page = -1;
 static volatile int s_bench_tile = -1;
+#if CONFIG_MUSE_LICHUANG_SD
+static char s_bench_tf_path[512];
+static volatile bool s_bench_tf_open;
+#endif
 void muse_ui_bench_page(bool settings)
 {
     s_bench_page = settings ? 1 : 0;   /* applied in the LVGL task */
 }
 
-/* 0 home, 1 komari, 2 xiaozhi, 3 face. */
+/* 0 home, 1 komari, 2 xiaozhi, 3 face, 4 TF. */
 void muse_ui_bench_tile(int page)
 {
     s_bench_tile = page;
 }
+#if CONFIG_MUSE_LICHUANG_SD
+void muse_ui_bench_tf_open(const char *path)
+{
+    if (!path) return;
+    snprintf(s_bench_tf_path, sizeof(s_bench_tf_path), "%s", path);
+    s_bench_tf_open = true;
+    s_bench_tile = 4;
+}
+#endif
 #endif
 
 /* Streams the screen over the USB cable as base64 RGB565 (bench testing; needs
@@ -4797,6 +4948,18 @@ void muse_ui_page_name(char *buf, size_t n)
 #if CONFIG_MUSE_LATEST_REPLY
     } else if (lv_tileview_get_tile_active(s_tv) == muse_latest_reply_tile()) {
         strlcpy(buf, "latest_reply", n);
+#endif
+#if CONFIG_MUSE_KOMARI_PAGE
+    } else if (s_komari && lv_tileview_get_tile_active(s_tv) == s_komari) {
+        strlcpy(buf, "komari", n);
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+    } else if (s_xiaozhi && lv_tileview_get_tile_active(s_tv) == s_xiaozhi) {
+        strlcpy(buf, "xiaozhi", n);
+#endif
+#if CONFIG_MUSE_LICHUANG_SD
+    } else if (s_tf && lv_tileview_get_tile_active(s_tv) == s_tf) {
+        strlcpy(buf, "tf", n);
 #endif
     } else if (lv_tileview_get_tile_active(s_tv) != s_settings) {
         strlcpy(buf, "face", n);
@@ -4898,19 +5061,30 @@ static void frame_tick_body(void)
     if (s_bench_tile >= 0) {
         int page = s_bench_tile;
         s_bench_tile = -1;
-        lv_obj_t *tile = NULL;
+        if (s_tv) {
+            lv_obj_t *tile = s_face;
 #if CONFIG_MUSE_HOME_PAGE
-        if (page == 0) tile = s_home;
+            if (page == 0) tile = s_wx_home;
 #endif
 #if CONFIG_MUSE_KOMARI_PAGE
-        if (page == 1) tile = s_komari;
+            if (page == 1) tile = s_komari;
 #endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
-        if (page == 2) tile = s_xiaozhi;
+            if (page == 2) tile = s_xiaozhi;
 #endif
-        if (page == 3) tile = s_face;
-        if (s_tv && tile) lv_tileview_set_tile(s_tv, tile, LV_ANIM_OFF);
+#if CONFIG_MUSE_LICHUANG_SD
+            if (page == 4) tile = s_tf;
+#endif
+            if (tile) lv_tileview_set_tile(s_tv, tile, LV_ANIM_OFF);
+        }
     }
+#if CONFIG_MUSE_LICHUANG_SD
+    if (s_bench_tf_open) {
+        s_bench_tf_open = false;
+        if (s_tv && s_tf) lv_tileview_set_tile(s_tv, s_tf, LV_ANIM_OFF);
+        muse_tf_bench_open(s_bench_tf_path);
+    }
+#endif
 #endif
 #if CONFIG_MUSE_LATEST_REPLY
     muse_latest_reply_tick();
@@ -4949,6 +5123,16 @@ static void frame_tick_body(void)
 #endif
         s_last_mode = mode;
     }
+#if CONFIG_MUSE_HOME_PAGE
+    /* Idle on the face for a while: drift back to the main Home page. Not
+     * while a reply is up for reading, an image is shown or a menu is open. */
+    if (s_wx_home && s_tv && mode == MUSE_MODE_IDLE &&
+        !s_image_dsc.data && !muse_menu_is_open() &&
+        lv_tileview_get_tile_active(s_tv) == s_face &&
+        muse_state_idle_secs() > 45.0f) {
+        lv_tileview_set_tile(s_tv, s_wx_home, LV_ANIM_ON);
+    }
+#endif
     passcode_rules_tick();
     update_card_wake();
     if (update_sleep()) {
@@ -5328,8 +5512,25 @@ void muse_ui_goto(const char *page)
         return;
     }
     lv_display_trigger_activity(NULL);   /* counts as a touch for the menu's 30 s close */
+#if CONFIG_MUSE_HOME_PAGE
+    if (!strcmp(page, "home") && s_wx_home) {
+        lv_tileview_set_tile(s_tv, s_wx_home, LV_ANIM_OFF);
+    } else
+#endif
     if (!strcmp(page, "status") && s_status) {
         lv_tileview_set_tile(s_tv, s_status, LV_ANIM_OFF);
+#if CONFIG_MUSE_KOMARI_PAGE
+    } else if (!strcmp(page, "komari") && s_komari) {
+        lv_tileview_set_tile(s_tv, s_komari, LV_ANIM_OFF);
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+    } else if (!strcmp(page, "xiaozhi") && s_xiaozhi) {
+        lv_tileview_set_tile(s_tv, s_xiaozhi, LV_ANIM_OFF);
+#endif
+#if CONFIG_MUSE_LICHUANG_SD
+    } else if (!strcmp(page, "tf") && s_tf) {
+        lv_tileview_set_tile(s_tv, s_tf, LV_ANIM_OFF);
+#endif
     } else if (!strncmp(page, "settings", 8)) {
         lv_tileview_set_tile(s_tv, s_settings, LV_ANIM_OFF);
         muse_settings_ui_go_home();

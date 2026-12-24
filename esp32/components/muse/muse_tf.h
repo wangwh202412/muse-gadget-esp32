@@ -25,3 +25,6 @@ void muse_tf_sanitize_name(char *dst, size_t dst_len, const char *src);
 /* Called from muse_ui when the TF tile becomes the visible tile (or
  * stops being it). The page refreshes its file list on activation. */
 void muse_tf_set_active(bool active);
+
+/* Bench-only helper: opens a card path after switching to the TF tile. */
+void muse_tf_bench_open(const char *path);

@@ -46,6 +46,12 @@
 - `MUSE_TTS_LOCAL` 构建时由 CMake 把 `espressif__esp-sr` 的
   `esp_tts_voice_data_xiaole.dat` 自动写入 `voice_data` 分区，不擦除 NVS。
 
+## 按键与电源
+
+- 从正面看顶部左到右：BOOT（辅助键）、PWR（PMU 电源键）、KEY3（按住说话，松开发送）。
+- KEY3 是唯一的软件语音键。PWR 不再映射为语音输入；长按关机由 AXP2101 硬件负责，关机后按住 PWR 依 PMU 设定重新开机。
+- 也可在屏幕菜单中选择 Power off。短按 BOOT 为辅助键，不负责开关机。
+
 ## 尚未加入
 
 - **TF 卡**：2.16 为 SPI TF（CMD 1 / CLK 2 / D0 3 / CS 41），需把 `muse_tf.c`

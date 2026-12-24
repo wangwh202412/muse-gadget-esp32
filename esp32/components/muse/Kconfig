@@ -546,6 +546,34 @@ menu "Muse"
             memory and preview decoding shares CPU time with voice and Link.
             Leave disabled to build without camera support.
 
+    config MUSE_LICHUANG_CAMERA
+        bool "Lichuang ESP32-S3 GC2145 camera capture"
+        depends on MUSE_BOARD_LICHUANG_DEV && SPIRAM
+        default n
+        help
+            Enable the camera.capture Home Link command, photo
+            notes and the Xiaozhi MCP camera tool on the
+            lichuang-dev board (GC2145 over DVP: one VGA RGB565
+            frame in PSRAM, software-encoded to JPEG per capture).
+            The sensor is powered down after each frame, so it holds no DMA
+            while idle.
+
+    config MUSE_LICHUANG_SD
+        bool "Lichuang / Waveshare S3-216 TF card file browser + HTTP server"
+        depends on (MUSE_BOARD_LICHUANG_DEV || MUSE_BOARD_WAVESHARE_S3_216) && SPIRAM
+        default n
+        help
+            Mount the Lichuang development board's or Waveshare
+            ESP32-S3-Touch-AMOLED-2.16 board's TF card at /sdcard and add
+            a TF tile. The Waveshare 2.16 slot is on SPI (CMD 1,
+            CLK 2, D0 3, CS 41); Lichuang-dev uses SDMMC 1-bit
+            (CLK 47, CMD 48, D0 21). The tile has a switch that starts an HTTP
+            file server on port 8080 so a computer on the same LAN can browse,
+            download and upload files from a browser. Directory entries,
+            transfer buffers and the mount monitor task live in PSRAM; the
+            only internal RAM is the HTTP server task's 8 KB stack, taken only
+            while the server is switched on.
+
     config MUSE_PHOTO_NOTES
         bool "Photo with voice notes"
         depends on MUSE_WATCHER_CAMERA && MUSE_VOICE_SESSION
@@ -1224,5 +1252,94 @@ endif
             The client may have this much in flight; in PSRAM. 128 KB holds
             about half a second at 2 Mb/s, enough for a keyframe and the
             frames behind it.
+
+    config MUSE_TTS_LOCAL
+        bool "Offline Chinese TTS"
+        depends on IDF_TARGET_ESP32S3
+        default n
+        help
+            Includes Espressif ESP-SR's offline Chinese TTS. The selected
+            board must provide a voice_data FAT partition for the voice corpus.
+            Users choose between this voice and Volcano TTS in Settings.
+
+    config MUSE_HOME_PAGE
+        bool "Home page: clock and weather as the idle tile"
+        default n
+        depends on !MUSE_LATEST_REPLY
+        help
+            Adds a tile left of the face with the time, the date and the
+            local weather (Open-Meteo, no key; air quality as US AQI).
+            It is the tile shown at boot and the one the UI drifts back
+            to after 45 s idle on the face. Time comes from SNTP
+            (pool.ntp.org) in the fixed CST-8 timezone. Touch boards
+            only (the tile lives in the swipe tileview).
+
+    config MUSE_HOME_CITY
+        string "Home page city label"
+        default "上海"
+        depends on MUSE_HOME_PAGE
+
+    config MUSE_HOME_LAT
+        string "Home page latitude"
+        default "31.2304"
+        depends on MUSE_HOME_PAGE
+
+    config MUSE_HOME_LON
+        string "Home page longitude"
+        default "121.4737"
+        depends on MUSE_HOME_PAGE
+
+    config MUSE_HOME_REFRESH_MIN
+        int "Home page weather refresh (minutes)"
+        default 30
+        range 5 240
+        depends on MUSE_HOME_PAGE
+
+    config MUSE_KOMARI_PAGE
+        bool "Komari server-status page"
+        depends on MUSE_HOME_PAGE
+        default y if MUSE_HOME_PAGE
+        help
+          Adds a tile between the home page and the Muse face that
+          rotates through the servers of a Komari monitor panel:
+          online state, CPU / memory / disk usage, network rates,
+          uptime and days to plan expiry, with a bundled country
+          flag per node. The panel URL and the rotation interval
+          are set in Settings -> Komari and stored in NVS.
+
+    config MUSE_KOMARI_URL
+        string "Default Komari panel base URL"
+        depends on MUSE_KOMARI_PAGE
+        default ""
+        help
+          First-run default for the panel address; the settings
+          page can change it afterwards (stored in NVS).
+
+    config MUSE_KOMARI_REFRESH_S
+        int "Komari status refresh (seconds)"
+        depends on MUSE_KOMARI_PAGE
+        default 30
+        range 10 600
+
+    config MUSE_XIAOZHI_PAGE
+        bool "Xiaozhi voice-agent page"
+        depends on MUSE_KOMARI_PAGE
+        default y if MUSE_KOMARI_PAGE
+        help
+          Adds a tile between the Komari page and the Muse face
+          running a Xiaozhi (xiaozhi-esp32 protocol v1) voice agent.
+          While the tile is showing, the talk button is diverted from
+          Muse and toggles a Xiaozhi conversation instead. The
+          backend is chosen by an OTA URL: the official Xiaozhi
+          service by default, or a self-hosted xiaozhi-esp32-server;
+          Settings -> Xiaozhi changes it (stored in NVS).
+
+    config MUSE_XIAOZHI_OTA_URL
+        string "Xiaozhi OTA URL (first-run default)"
+        depends on MUSE_XIAOZHI_PAGE
+        default "https://api.tenclass.net/xiaozhi/ota/"
+        help
+          First-run default for the Xiaozhi OTA endpoint; the
+          settings page can change it afterwards (stored in NVS).
 
 endmenu

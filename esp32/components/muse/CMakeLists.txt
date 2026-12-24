@@ -103,6 +103,18 @@ if(CONFIG_MUSE_ENABLED)
         endif()
         list(APPEND srcs "muse_home.c" "muse_type.c" "muse_touch.c"
                          "muse_options_ui.c" "muse_menu.c" "muse_settings_ui.c" "muse_keypad.c")
+        if(CONFIG_MUSE_HOME_PAGE)
+            list(APPEND srcs "muse_wx_home.c")
+        endif()
+        if(CONFIG_MUSE_KOMARI_PAGE)
+            list(APPEND srcs "muse_komari.c" "komari_flags.c")
+        endif()
+        if(CONFIG_MUSE_XIAOZHI_PAGE)
+            list(APPEND srcs "muse_xiaozhi.c")
+        endif()
+        if(CONFIG_MUSE_LICHUANG_SD)
+            list(APPEND srcs "muse_tf.c" "muse_tf_media.c" "muse_png.c")
+        endif()
         if(CONFIG_MUSE_GADGET_BLE_AUDIO)
             list(APPEND srcs "muse_passcode_ui.c")
         endif()
@@ -110,6 +122,9 @@ if(CONFIG_MUSE_ENABLED)
     endif()
     if(CONFIG_MUSE_VOICE_SESSION)
         list(APPEND srcs "muse_chat.c" "muse_account_api.c" "muse_chat_session.cpp" "muse_options_json.c")
+        if(CONFIG_MUSE_TTS_LOCAL)
+            list(APPEND srcs "muse_tts_engine.c")   # speaking replies: Volcono/local TTS behind muse_tts.h
+        endif()
         list(APPEND embed "test_reply.mp3")   # muse_chat_mp3_selftest
         if(CONFIG_MUSE_RESEND_NOTES)
             list(APPEND srcs "muse_resend.c")   # when a note that didn't send goes again
@@ -132,6 +147,9 @@ if(CONFIG_MUSE_ENABLED)
     list(APPEND srcs "muse_chat_text.c")
     if(CONFIG_MUSE_CJK_FONT_NOTO)
         list(APPEND srcs "fonts/muse_font_cjk_noto_16.c")   # captions' CJK fallback
+        list(APPEND srcs "fonts/muse_font_cjk_noto_28.c")   # home date row
+        list(APPEND srcs "fonts/muse_font_cjk_noto_22.c")   # home date/weekday row
+        list(APPEND srcs "fonts/muse_font_cjk_extra_16.c")  # TF names' extra glyphs
     elseif(CONFIG_MUSE_CJK_FONT)
         list(APPEND srcs "fonts/muse_font_cjk_16.c")
     endif()
@@ -212,6 +230,9 @@ if(CONFIG_MUSE_ENABLED)
         list(APPEND srcs "boards/board_reterminal_sticky_eink.cpp")
     elseif(CONFIG_MUSE_BOARD_WAVESHARE_S3_216)
         list(APPEND srcs "boards/board_waveshare_s3_216.c" "boards/muse_lcd_bands.c")
+        if(CONFIG_MUSE_LICHUANG_SD)
+            list(APPEND srcs "boards/waveshare_s3_216_sd.c")
+        endif()
     elseif(CONFIG_MUSE_BOARD_WAVESHARE_S3_206)
         list(APPEND srcs "boards/board_waveshare_s3_206.c" "boards/muse_lcd_bands.c")
     elseif(CONFIG_MUSE_BOARD_WAVESHARE_S3_RLCD42)
@@ -401,6 +422,7 @@ endif()
 set(muse_priv_requires
     muse_restart secure_random
     esp_timer esp_driver_usb_serial_jtag esp_psram nvs_flash esp_pm esp_event esp_netif
+    esp_rom esp_http_server zlib esp-sr tcp_transport 78__esp-opus
     bt esp-tls mbedtls esp_app_format esp_http_client network_proxy
     noise_core noise_device_key_auth minimp3 muse_vstream tinyh264 libvpx_vp8 muse_mirror muse_gadget_ble capabilities_registry
     esp_lcd esp_adc esp_driver_i2s esp_driver_ledc esp_driver_spi esp_driver_uart esp_wifi
@@ -433,6 +455,21 @@ idf_component_register(
     REQUIRES esp_driver_gpio esp_driver_i2c
     PRIV_REQUIRES ${muse_priv_requires}
 )
+
+# ESP-SR packages the synthesis code but not a selected voice corpus. Flash the
+# Xiaole corpus into its dedicated partition; this does not erase NVS.
+if(CONFIG_MUSE_TTS_LOCAL)
+    set(muse_voice_data "${CMAKE_CURRENT_LIST_DIR}/../../managed_components/espressif__esp-sr/esp-tts/esp_tts_chinese/esp_tts_voice_data_xiaole.dat")
+    add_custom_target(muse_voice_data ALL DEPENDS "${muse_voice_data}")
+    add_dependencies(flash muse_voice_data)
+    partition_table_get_partition_info(size "--partition-name voice_data" "size")
+    partition_table_get_partition_info(offset "--partition-name voice_data" "offset")
+    if("${size}" AND "${offset}")
+        esptool_py_flash_to_partition(flash "voice_data" "${muse_voice_data}")
+    else()
+        message(FATAL_ERROR "MUSE_TTS_LOCAL requires a voice_data partition")
+    endif()
+endif()
 
 if(CONFIG_MUSE_BOARD_WXM_WG1200)
     target_link_options(${COMPONENT_LIB} INTERFACE

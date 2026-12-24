@@ -41,6 +41,7 @@
 #include "muse_settings.h"
 #include "muse_state.h"
 #include "muse_text.h"
+#include "muse_tts_engine.h"
 #include "muse_ui.h"
 #include "muse_voice.h"
 #include "muse_wifi.h"
@@ -191,6 +192,9 @@ void muse_app_run(const muse_board_t *board)
     }
 
     muse_f2_boot();   /* the F2 flash check, when armed (muse_f2.h) */
+#if CONFIG_MUSE_TTS_LOCAL
+    muse_tts_engine_init();
+#endif
     muse_chat_start();
     /* Home Link owns the radios; these just hand it the saved settings. */
     muse_wifi_apply();

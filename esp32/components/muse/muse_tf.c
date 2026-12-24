@@ -46,6 +46,7 @@
 
 #include <ctype.h>
 #include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -185,6 +186,12 @@ static int tf_entry_cmp(const void *a, const void *b)
     const tf_entry_t *ea = a, *eb = b;
     if (ea->is_dir != eb->is_dir) return ea->is_dir ? -1 : 1;
     return strcasecmp(ea->name, eb->name);
+}
+
+static bool tf_is_mp3(const char *name)
+{
+    size_t n = strlen(name);
+    return n > 4 && strcasecmp(name + n - 4, ".mp3") == 0;
 }
 
 /* Read a directory into out[0..cap). Returns the count; *truncated
@@ -1545,13 +1552,24 @@ static void tf_refresh_status(void)
     }
 }
 
+static bool s_tf_big;
+#if LV_USE_SNAPSHOT
+static char s_bench_open_path[TF_MAX_DIR];
+static volatile bool s_bench_open_pending;
+static bool s_bench_open_missing;
+#endif
+
 static void tf_refresh_list(void)
 {
     if (!s_list) return;
+    const lv_font_t *row_font = tf_font(s_tf_big ? &lv_font_montserrat_20
+                                                  : &lv_font_montserrat_14);
+    int row_h = s_tf_big ? 40 : 26;
+    int row_pad = s_tf_big ? 12 : 8;
     lv_obj_clean(s_list);
     if (!lichuang_sd_mounted()) {
         lv_obj_t *l = lv_label_create(s_list);
-        lv_obj_set_style_text_font(l, tf_font(&lv_font_montserrat_14), 0);
+        lv_obj_set_style_text_font(l, row_font, 0);
         lv_obj_set_style_text_color(l, lv_color_hex(COL_DIM), 0);
         if (lichuang_sd_formatting()) {
             lv_label_set_text(l, "正在格式化...");
@@ -1565,17 +1583,17 @@ static void tf_refresh_list(void)
     if (strcmp(s_cur_dir, "/sdcard") != 0) {
         lv_obj_t *r = lv_button_create(s_list);
         lv_obj_remove_style_all(r);
-        lv_obj_set_size(r, lv_pct(100), 26);
+        lv_obj_set_size(r, lv_pct(100), row_h);
         lv_obj_set_style_radius(r, 6, 0);
         lv_obj_set_style_bg_color(r, lv_color_hex(COL_PANEL), 0);
         lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
         lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_hor(r, 8, 0);
+        lv_obj_set_style_pad_hor(r, row_pad, 0);
         lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_t *nm = lv_label_create(r);
-        lv_obj_set_style_text_font(nm, tf_font(&lv_font_montserrat_14), 0);
+        lv_obj_set_style_text_font(nm, row_font, 0);
         lv_obj_set_style_text_color(nm, lv_color_hex(COL_ACCENT), 0);
         lv_label_set_text(nm, "上一级");
         lv_obj_add_event_cb(r, on_row_click, LV_EVENT_CLICKED,
@@ -1583,7 +1601,7 @@ static void tf_refresh_list(void)
     }
     if (s_entry_count == 0) {
         lv_obj_t *l = lv_label_create(s_list);
-        lv_obj_set_style_text_font(l, tf_font(&lv_font_montserrat_14), 0);
+        lv_obj_set_style_text_font(l, row_font, 0);
         lv_obj_set_style_text_color(l, lv_color_hex(COL_DIM), 0);
         lv_label_set_text(l, "（空目录）");
         return;
@@ -1591,14 +1609,14 @@ static void tf_refresh_list(void)
     for (int i = 0; i < s_entry_count; i++) {
         lv_obj_t *r = lv_button_create(s_list);
         lv_obj_remove_style_all(r);
-        lv_obj_set_size(r, lv_pct(100), 26);
+        lv_obj_set_size(r, lv_pct(100), row_h);
         lv_obj_set_style_radius(r, 6, 0);
         lv_obj_set_style_bg_color(r, lv_color_hex(COL_PANEL), 0);
         lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
         lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                               LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_hor(r, 8, 0);
+        lv_obj_set_style_pad_hor(r, row_pad, 0);
         lv_obj_set_style_pad_column(r, 6, 0);
         lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_t *ic = lv_label_create(r);
@@ -1608,7 +1626,7 @@ static void tf_refresh_list(void)
         lv_label_set_text(ic, s_entries[i].is_dir ? LV_SYMBOL_DIRECTORY
                                                    : LV_SYMBOL_FILE);
         lv_obj_t *nm = lv_label_create(r);
-        lv_obj_set_style_text_font(nm, tf_font(&lv_font_montserrat_14), 0);
+        lv_obj_set_style_text_font(nm, row_font, 0);
         lv_obj_set_style_text_color(nm, lv_color_hex(COL_TEXT), 0);
         char disp[TF_MAX_NAME];
         muse_tf_sanitize_name(disp, sizeof(disp), s_entries[i].name);
@@ -1634,7 +1652,7 @@ static void tf_refresh_list(void)
     }
     if (s_truncated) {
         lv_obj_t *l = lv_label_create(s_list);
-        lv_obj_set_style_text_font(l, tf_font(&lv_font_montserrat_14), 0);
+        lv_obj_set_style_text_font(l, row_font, 0);
         lv_obj_set_style_text_color(l, lv_color_hex(COL_DIM), 0);
         lv_label_set_text(l, "（仅显示前 128 项）");
     }
@@ -1724,6 +1742,33 @@ static void tf_tick(lv_timer_t *t)
     if (!s_active) return;
     tf_refresh_status();
     muse_tf_media_tick();
+#if LV_USE_SNAPSHOT
+    if (s_bench_open_pending) {
+        s_bench_open_pending = false;
+        if (s_bench_open_missing) {
+            /* The bench command can be given the displayed 8.3 alias, but
+             * FatFS exposes the actual UTF-8 long name. Open that entry. */
+            s_bench_open_missing = false;
+            for (int i = 0; i < s_entry_count; i++) {
+                if (!s_entries[i].is_dir && tf_is_mp3(s_entries[i].name)) {
+                    size_t dir_len = strnlen(s_cur_dir, sizeof(s_cur_dir));
+                    size_t name_len = strnlen(s_entries[i].name,
+                                              sizeof(s_entries[i].name));
+                    if (dir_len + 1 + name_len < sizeof(s_bench_open_path)) {
+                        memcpy(s_bench_open_path, s_cur_dir, dir_len);
+                        s_bench_open_path[dir_len] = '/';
+                        memcpy(s_bench_open_path + dir_len + 1,
+                               s_entries[i].name, name_len + 1);
+                    }
+                    break;
+                }
+            }
+        }
+        printf("@tf_open active path=%s\n", s_bench_open_path);
+        bool opened = muse_tf_media_open(s_bench_open_path);
+        printf("@tf_open path=%s result=%d\n", s_bench_open_path, opened);
+    }
+#endif
     /* Refresh the list when the unmounted state changes (no card /
      * unreadable / formatting), so its hint text follows. */
     int shown = (int)lichuang_sd_state() * 2 +
@@ -1760,6 +1805,33 @@ static void tf_tick(lv_timer_t *t)
 
 void muse_tf_build(lv_obj_t *tile)
 {
+    /* Tileview tiles are initially percentage-sized; force their parent
+     * layout before using dimensions to build the page. */
+    lv_obj_update_layout(tile);
+    int W = lv_obj_get_width(tile);
+    int H = lv_obj_get_height(tile);
+    /* The tile may still report its initial percentage-derived size before
+     * LVGL resolves the tileview viewport. The active display is authoritative. */
+    lv_display_t *display = lv_display_get_default();
+    if (display) {
+        int dw = lv_display_get_horizontal_resolution(display);
+        int dh = lv_display_get_vertical_resolution(display);
+        if (dw > W) W = dw;
+        if (dh > H) H = dh;
+    }
+    /* This profile is built for the 480x480 AMOLED; do not depend on LVGL
+     * resolving a percentage-sized tile before this builder runs. */
+#if CONFIG_MUSE_LICHUANG_SD
+    W = 480;
+    H = 480;
+#endif
+    bool big = W >= 480 && H >= 480;
+    /* Scale each coordinate from the 320x240 reference layout. Keep the
+     * multiplication before division: dividing the scale factor first
+     * truncates the 480x480 board's 1.5x scale to zero. */
+#define TF_X(v) ((v) * (big ? W : 320) / 320)
+#define TF_Y(v) ((v) * (big ? H : 240) / 240)
+    s_tf_big = big;
     lv_obj_set_style_bg_color(tile, lv_color_hex(COL_BG), 0);
     lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
     lv_obj_set_scrollbar_mode(tile, LV_SCROLLBAR_MODE_OFF);
@@ -1767,61 +1839,72 @@ void muse_tf_build(lv_obj_t *tile)
 
     lv_obj_t *c = lv_obj_create(tile);
     lv_obj_remove_style_all(c);
-    lv_obj_set_size(c, 320, 240);
+    lv_obj_set_size(c, lv_pct(100), lv_pct(100));
     lv_obj_remove_flag(c, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t *t = mk_label(c, &lv_font_montserrat_16, COL_TEXT, 12, 6);
+    int header_x = big ? 28 : 12;
+    int status_x = big ? 300 : TF_X(100);
+    int status_w = big ? 150 : TF_X(208);
+    lv_obj_t *t = mk_label(c, big ? &lv_font_montserrat_28 : &lv_font_montserrat_16, COL_TEXT,
+                           header_x, TF_Y(6));
     lv_label_set_text(t, "TF 卡");
-    s_status_lbl = mk_label(c, &lv_font_montserrat_14, COL_DIM, 100, 8);
-    lv_obj_set_width(s_status_lbl, 208);
+    s_status_lbl = mk_label(c, big ? &lv_font_montserrat_20 : &lv_font_montserrat_14,
+                            COL_DIM, status_x, TF_Y(8));
+    lv_obj_set_width(s_status_lbl, status_w);
     lv_obj_set_style_text_align(s_status_lbl, LV_TEXT_ALIGN_RIGHT, 0);
 
     lv_obj_t *line = lv_obj_create(c);
     lv_obj_remove_style_all(line);
-    lv_obj_set_pos(line, 12, 30);
-    lv_obj_set_size(line, 296, 1);
+    lv_obj_set_pos(line, TF_X(12), TF_Y(30));
+    lv_obj_set_size(line, TF_X(296), TF_Y(1));
     lv_obj_set_style_bg_color(line, lv_color_hex(COL_LINE), 0);
     lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
     lv_obj_remove_flag(line, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t *h = mk_label(c, &lv_font_montserrat_14, COL_TEXT, 12, 36);
+    lv_obj_t *h = mk_label(c, big ? &lv_font_montserrat_20 : &lv_font_montserrat_14,
+                           COL_TEXT, TF_X(12), TF_Y(36));
     lv_label_set_text(h, "局域网共享");
     s_switch = lv_switch_create(c);
-    lv_obj_set_pos(s_switch, 256, 32);
-    lv_obj_set_size(s_switch, 52, 28);
+    /* The 480 px page needs a compact sharing switch; scale the rest of
+     * the reference layout but keep this control close to its native size. */
+    lv_obj_set_pos(s_switch, big ? 382 : 256, big ? 68 : 32);
+    lv_obj_set_size(s_switch, big ? 64 : 52, big ? 36 : 28);
     lv_obj_set_style_bg_color(s_switch, lv_color_hex(0x3a3358), LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_switch, lv_color_hex(COL_ACCENT),
                               LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_add_event_cb(s_switch, on_switch, LV_EVENT_VALUE_CHANGED, NULL);
 
-    s_url_lbl = mk_label(c, &lv_font_montserrat_14, COL_DIM, 12, 62);
-    lv_obj_set_width(s_url_lbl, 296);
+    s_url_lbl = mk_label(c, big ? &lv_font_montserrat_20 : &lv_font_montserrat_14,
+                         COL_DIM, TF_X(12), TF_Y(62));
+    lv_obj_set_width(s_url_lbl, TF_X(296));
     lv_label_set_long_mode(s_url_lbl, LV_LABEL_LONG_MODE_DOTS);
 
     /* Format button: hidden unless a card is present but unreadable.
      * It sits on the URL line, full width; the URL and path labels
      * hide while it shows. */
     s_fmt_btn = lv_button_create(c);
-    lv_obj_set_pos(s_fmt_btn, 12, 62);
-    lv_obj_set_size(s_fmt_btn, 296, 28);
+    lv_obj_set_pos(s_fmt_btn, TF_X(12), TF_Y(62));
+    lv_obj_set_size(s_fmt_btn, TF_X(296), TF_Y(28));
     lv_obj_set_style_bg_color(s_fmt_btn, lv_color_hex(0x7a2e2e), 0);
     lv_obj_set_style_radius(s_fmt_btn, 6, 0);
     s_fmt_lbl = lv_label_create(s_fmt_btn);
-    lv_obj_set_style_text_font(s_fmt_lbl, tf_font(&lv_font_montserrat_14), 0);
+    lv_obj_set_style_text_font(s_fmt_lbl, tf_font(big ? &lv_font_montserrat_20
+                                                       : &lv_font_montserrat_14), 0);
     lv_obj_set_style_text_color(s_fmt_lbl, lv_color_hex(COL_TEXT), 0);
     lv_label_set_text(s_fmt_lbl, "格式化此卡（会清空所有文件）");
     lv_obj_center(s_fmt_lbl);
     lv_obj_add_event_cb(s_fmt_btn, on_fmt_click, LV_EVENT_CLICKED, NULL);
     lv_obj_add_flag(s_fmt_btn, LV_OBJ_FLAG_HIDDEN);
 
-    s_path_lbl = mk_label(c, &lv_font_montserrat_14, COL_TEXT, 12, 82);
-    lv_obj_set_width(s_path_lbl, 296);
+    s_path_lbl = mk_label(c, big ? &lv_font_montserrat_20 : &lv_font_montserrat_14,
+                          COL_TEXT, TF_X(12), TF_Y(82));
+    lv_obj_set_width(s_path_lbl, TF_X(296));
     lv_label_set_long_mode(s_path_lbl, LV_LABEL_LONG_MODE_DOTS);
 
     s_list = lv_obj_create(c);
     lv_obj_remove_style_all(s_list);
-    lv_obj_set_pos(s_list, 8, 100);
-    lv_obj_set_size(s_list, 304, 132);
+    lv_obj_set_pos(s_list, TF_X(8), TF_Y(100));
+    lv_obj_set_size(s_list, TF_X(304), TF_Y(132));
     lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_AUTO);
     lv_obj_set_style_bg_opa(s_list, LV_OPA_TRANSP, 0);
@@ -1838,6 +1921,8 @@ void muse_tf_build(lv_obj_t *tile)
     tf_scan_and_refresh();
     tf_refresh_status();
     lv_timer_create(tf_tick, 1000, NULL);
+#undef TF_X
+#undef TF_Y
     lichuang_sd_start();
     ESP_LOGI(TAG, "TF page built");
 }
@@ -1850,4 +1935,26 @@ void muse_tf_set_active(bool active)
         tf_refresh_status();
         tf_scan_and_refresh();
     }
+}
+
+void muse_tf_bench_open(const char *path)
+{
+#if LV_USE_SNAPSHOT
+    if (!path) return;
+    struct stat st;
+    if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
+        snprintf(s_cur_dir, sizeof(s_cur_dir), "%s", path);
+        tf_scan_and_refresh();
+        printf("@tf_dir path=%s\n", s_cur_dir);
+        return;
+    }
+    s_bench_open_missing = stat(path, &st) != 0;
+    if (s_bench_open_missing) {
+        printf("@tf_open missing path=%s errno=%d\n", path, errno);
+    }
+    snprintf(s_bench_open_path, sizeof(s_bench_open_path), "%s", path);
+    s_bench_open_pending = true;
+#else
+    (void)path;
+#endif
 }

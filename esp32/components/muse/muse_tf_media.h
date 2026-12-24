@@ -7,8 +7,8 @@
  * stop).
  *
  * JPEGs decode with the S3 ROM's TJpgDec (same decoder main/image_fetch.c
- * uses for draw_url), scaled to fit 320x240; progressive JPEGs are not
- * supported by that decoder and report an error. PNGs decode with the
+ * uses for draw_url), scaled to fit the active display; progressive JPEGs are
+ * not supported by that decoder and report an error. PNGs decode with the
  * streaming decoder in muse_png.c (zlib inflate, 64 KB ring): any size,
  * non-interlaced only, colour types 0/2/3/4/6, bit depths 1/2/4/8/16.
  * MP3s decode with the SDK's minimp3 component and are resampled to the
@@ -16,9 +16,10 @@
  * muse_audio_write.
  *
  * Playback stops when the user leaves the TF tile, taps 停止, or when
- * Muse starts listening/speaking/thinking (muse_state_mode), so a
- * voice note or reply never mixes with music. Xiaozhi can only start
- * from its own tile, and leaving the TF tile stops playback first. */
+ * Muse is speaking or actively using the microphone, so a voice note
+ * or reply never mixes with music. A passive working/thinking UI state
+ * does not interrupt local music. Xiaozhi can only start from its own
+ * tile, and leaving the TF tile stops playback first. */
 #include <stdbool.h>
 
 #include "lvgl.h"

@@ -28,6 +28,13 @@
 # of showing boxes.
 CONFIG_MUSE_CJK_FONT=y
 CONFIG_MUSE_CJK_FONT_NOTO=y
+
+# Files stored by Chinese Windows/macOS tools use UTF-8 long names. Without
+# this FatFS API setting their names become CP437 aliases (for example 004□~1),
+# so the player cannot reopen the track the list just displayed.
+CONFIG_FATFS_CODEPAGE_936=y
+CONFIG_FATFS_API_ENCODING_UTF_8=y
+
 # Live voice calls with Muse (experimental), as on Lichuang.
 CONFIG_MUSE_REALTIME_VOICE=y
 # Offline Chinese TTS (ESP-SR + the dedicated 3 MiB voice_data partition).
@@ -48,6 +55,13 @@ CONFIG_MUSE_KOMARI_URL=""
 # Xiaozhi voice-agent page; the OTA URL defaults to the official service and
 # can be pointed at a self-hosted server from Settings.
 CONFIG_MUSE_XIAOZHI_PAGE=y
+
+# The Waveshare schematic lists a TF slot on SPI (CMD 1, CLK 2, D0 3,
+# CS 41); use the TF UI, HTTP server, MP3 playback and image preview there.
+# The slot is independent of the optional Lichuang camera hardware.
+CONFIG_MUSE_LICHUANG_SD=y
+CONFIG_MUSE_LICHUANG_CAMERA=n
+CONFIG_MUSE_PHOTO_NOTES=n
 
 # Internal RAM is the tightest resource on the 2.16 (see waveshare-s3-216.md:
 # free internal memory dipped to about 6 KB while Wi-Fi joined). Push what can

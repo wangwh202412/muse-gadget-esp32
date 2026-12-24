@@ -258,7 +258,7 @@ if [ "$cmd" = build ]; then
     # start clean and leave nothing behind. Something on the host (an indexer)
     # can recreate files mid-delete, so retry.
     clean() { for _ in 1 2 3; do rm -rf managed_components dependencies.lock 2>/dev/null && return; sleep 1; done; }
-    clean
+    [ "${MUSE_SKIP_COMPONENT_CLEAN:-}" = 1 ] || clean
     mkdir -p $B
     [ -n "$token_file" ] && { defaults="$defaults;$token_file"; echo ">> SDK token from $token_file"; }
     # A build directory keeps the token it was configured with: drop one that
@@ -280,7 +280,7 @@ if [ "$cmd" = build ]; then
     if [ $rc -eq 0 ] && grep -q '^CONFIG_MUSE_GADGET_BLE_SMP=y' $B/sdkconfig; then
         python3 tools/muse/mcuboot_wrap.py $B/muse-gadget.bin || rc=1
     fi
-    clean
+    [ "${MUSE_SKIP_COMPONENT_CLEAN:-}" = 1 ] || clean
     grep -E "error:|undefined reference" "$log" | head -20
     tail -3 "$log"
     [ $rc -eq 0 ] || echo "build log: $log"

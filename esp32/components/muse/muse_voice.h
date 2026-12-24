@@ -49,6 +49,9 @@ typedef enum {
 } muse_voice_view_t;
 muse_voice_view_t muse_voice_call_view(void);
 bool muse_voice_in_call(void);
+/* True while the mic is live for a session: a Muse call, a button
+ * voice note, or an external capture owner (the Xiaozhi tile). */
+bool muse_voice_mic_live(void);
 /* Full-duplex calls (muse_board_t.echo_cancelled): attenuate the uplink while Muse talks unless a talker stands clear
  * of its echo residue (muse_vc_talk_frame). Off by default: the uplink goes at full level, the mic shut only while the
  * canceller converges on a new reply. Any task. */
@@ -147,6 +150,11 @@ void muse_voice_assistant_state(uint8_t state);
 
 /* Asleep with nothing to play: codecs off, Wi-Fi dozing. */
 bool muse_voice_resting(void);
+
+/* While set, idle capture stands down (another owner — the Xiaozhi
+ * tile — is reading the mic, and the I2S path serves one reader).
+ * Flows are unaffected; the wake word simply hears nothing. */
+void muse_voice_set_capture_owner(bool external);
 
 /* Reply audio has drained: use a quiet avatar pose, retaining reply status,
  * captions and progress. False again as soon as more audio plays. */

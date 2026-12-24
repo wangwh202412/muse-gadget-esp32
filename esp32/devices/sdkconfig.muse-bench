@@ -19,29 +19,32 @@
 # Screenshots ('p' over the serial console, tools/muse/snap.py): under 1 KB of
 # code, plus a buffer the size of the screen (RGB565) while taking one.
 CONFIG_LV_USE_SNAPSHOT=y
-# LVGL's failed argument checks, logged with the condition (release images
-# keep the checks silent: sdkconfig.muse).
-CONFIG_LV_CHECK_ARG_LOG_MODE_VERBOSE=y
+# LVGL's failed argument checks, logged with the condition. Off in the bench
+# image too: the checks stay in, but the per-call message strings pull the
+# LVGL objects over the 4 MiB OTA slot.
+CONFIG_LV_CHECK_ARG_LOG_MODE_NONE=y
 
+# Disabled in the bench image: mg.perf/LVGL profiler readme pushes the
+# app over the 4 MiB OTA slot, and screenshots do not need them.
 # UI timing on mg.perf (components/muse/muse_perf.h): frame time, frame rate,
 # touch and talk-button latency, and each task's CPU share every 5 s. About
 # 4 KB of code and a 4 KB task; the run-time counters add a little to every
 # context switch.
-CONFIG_MUSE_PERF=y
-CONFIG_FREERTOS_USE_TRACE_FACILITY=y
-CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+CONFIG_MUSE_PERF=n
+CONFIG_FREERTOS_USE_TRACE_FACILITY=n
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=n
 
 # LVGL's profiler hooks into mg.perf (components/muse/lvprof): '>prof=on' adds
 # where each gesture's render time went, by LVGL function and draw task type.
 # Off until asked; each hook then costs a call and a test.
-CONFIG_LV_USE_PROFILER=y
+CONFIG_LV_USE_PROFILER=n
 CONFIG_LV_USE_PROFILER_BUILTIN=n
 CONFIG_LV_PROFILER_INCLUDE="muse_lv_profiler.h"
-CONFIG_LV_PROFILER_LAYOUT=y
-CONFIG_LV_PROFILER_REFR=y
-CONFIG_LV_PROFILER_DRAW=y
+CONFIG_LV_PROFILER_LAYOUT=n
+CONFIG_LV_PROFILER_REFR=n
+CONFIG_LV_PROFILER_DRAW=n
 CONFIG_LV_PROFILER_INDEV=n
-CONFIG_LV_PROFILER_DECODER=y
+CONFIG_LV_PROFILER_DECODER=n
 CONFIG_LV_PROFILER_FONT=n
 CONFIG_LV_PROFILER_FS=n
 CONFIG_LV_PROFILER_STYLE=n

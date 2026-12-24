@@ -636,9 +636,33 @@ static void pre_put(void)
  * the mic ring on) the pre-roll. Idle reads keep nothing: the gadget never
  * holds audio from before a press, when its ring was off (the ring
  * shows whenever the mic captures). */
+static volatile bool s_capture_external;
+
+void muse_voice_set_capture_owner(bool external)
+{
+    s_capture_external = external;
+}
+
+bool muse_voice_mic_live(void)
+{
+#if CONFIG_MUSE_WAKEWORD_ENABLE
+    return muse_voice_in_call() || s_capture_external || s_button_recording;
+#else
+    /* s_button_recording only exists with the wakeword option, so a
+     * button voice-note hold does not light the icon on this build. */
+    return muse_voice_in_call() || s_capture_external;
+#endif
+}
+
 static void idle_capture(bool keep)
 {
     AT("idle mic read");
+    if (s_capture_external) {
+        /* The Xiaozhi tile owns the mic: keep the loop's 20 ms
+         * pacing without touching the channel. */
+        vTaskDelay(pdMS_TO_TICKS(20));
+        return;
+    }
     bool clip_tail = s_clip_settle > 0;   /* voice_read() counts it down */
     if (muse_audio_read(s_chunk, MUSE_AUDIO_CHUNK) != ESP_OK) {
         vTaskDelay(pdMS_TO_TICKS(20));
