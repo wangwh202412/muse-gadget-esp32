@@ -68,6 +68,9 @@ typedef struct {
     /* Drops the request in flight, if any. Called when a turn ends or is
      * interrupted; harmless when idle. */
     void (*cancel)(void);
+    /* Optional: true when read() delivers 16 kHz mono int16_t PCM samples
+     * instead of MP3 bytes (checked once when start() returns true). */
+    bool (*is_pcm)(void);
 } muse_tts_provider_t;
 
 /* Sets the provider (all four functions required), or NULL for text-only

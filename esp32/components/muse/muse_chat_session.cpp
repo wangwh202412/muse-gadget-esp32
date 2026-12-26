@@ -374,7 +374,8 @@ struct turn_t {
     /* TTS */
     int tts_msg;             /* message being fetched (or shown, speaker off), or -1 */
     bool silent;             /* speaker off: tts_msg is paced by silence, not fetched */
-    bool spoken;             /* tts_msg's MP3 comes from the muse_tts.h provider */
+    bool spoken;             /* tts_msg's audio comes from the muse_tts.h provider */
+    bool tts_pcm;            /* provider delivers 16 kHz mono int16_t PCM instead of MP3 */
     bool taken_back;         /* the reply shown was emptied with nothing in its place: the caption shows nothing */
     uint8_t *mp3;            /* MP3_BUF */
     size_t mp3_len;
@@ -3352,12 +3353,15 @@ static bool tts_speak(int i)
     }
     s_turn.msgs[i].pcm_frames = 0;
     s_turn.spoken = true;
+    s_turn.tts_pcm = (tts->is_pcm && tts->is_pcm());
     s_turn.silent = false;
     s_turn.mp3_len = 0;
     s_turn.mp3_ended = false;
     s_turn.kbps = 0;
     s_turn.down_rate = 0;
-    mp3dec_init(&s_turn.dec);
+    if (!s_turn.tts_pcm) {
+        mp3dec_init(&s_turn.dec);
+    }
     return true;
 }
 
@@ -3369,6 +3373,7 @@ static void tts_cancel(void)
         tts->cancel();
     }
     s_turn.spoken = false;
+    s_turn.tts_pcm = false;
 }
 
 /* Speaker off (or not spoken): message i is shown in silence, paced to the
@@ -3391,7 +3396,49 @@ static void pace_shown(msg_t &m, int i)
 static void tts_pump(void)
 {
     const muse_tts_provider_t *tts = s_tts.load();
-    if (!tts || s_turn.mp3_ended) {
+    if (!tts || s_turn.mp3_ended || s_turn.tts_msg < 0) {
+        return;
+    }
+    if (s_turn.tts_pcm) {
+        muse_tts_state_t st = tts->state();   /* before draining: see muse_tts.h */
+        size_t got = 0;
+        uint8_t buf[512];
+        while (xStreamBufferSpacesAvailable(s_out) >= 2) {
+            size_t room = xStreamBufferSpacesAvailable(s_out) & ~(size_t)1;
+            if (room > sizeof(buf)) room = sizeof(buf);
+            size_t n = tts->read(buf, room) & ~(size_t)1;
+            if (!n) break;
+            if (s_turn.gen == s_gen.load()) {
+                mark(M_AUDIO);
+                xStreamBufferSend(s_out, buf, n, 0);
+            }
+            s_turn.pcm_out += (uint32_t)(n / sizeof(int16_t));
+            got += n;
+        }
+        msg_t &m = s_turn.msgs[s_turn.tts_msg];
+        if (st == MUSE_TTS_FAILED && s_turn.pcm_out == m.pcm_start) {
+            ESP_LOGW(TAG, "local speech failed; showing message %s without it", m.id);
+            s_turn.spoken = false;
+            s_turn.tts_pcm = false;
+            pace_shown(m, s_turn.tts_msg);
+            return;
+        }
+        if (st != MUSE_TTS_RUNNING && got == 0 && xStreamBufferSpacesAvailable(s_out) >= 2) {
+            if (s_turn.pcm_out == m.pcm_start && !m.emptied) {
+                ESP_LOGW(TAG, "local speech made no audio; showing message %s without it", m.id);
+                s_turn.spoken = false;
+                s_turn.tts_pcm = false;
+                pace_shown(m, s_turn.tts_msg);
+                return;
+            }
+            s_turn.mp3_ended = true;
+            m.pcm_end = s_turn.pcm_out;
+            m.pcm_frames = s_turn.pcm_out - m.pcm_start;
+            m.tts = TTS_FINISHED;
+            s_turn.tts_msg = -1;
+            s_turn.spoken = false;
+            s_turn.tts_pcm = false;
+        }
         return;
     }
     muse_tts_state_t st = tts->state();   /* before draining: see muse_tts.h */
@@ -3556,7 +3603,14 @@ static void decode(void)
         return;
     }
     if (s_turn.spoken) {
+        bool was_pcm = s_turn.tts_pcm;
         tts_pump();
+        if (s_turn.tts_msg < 0) {
+            return;
+        }
+        if (was_pcm && !s_turn.silent) {
+            return;
+        }
     }
     if (s_turn.silent) {
         pace_silently();

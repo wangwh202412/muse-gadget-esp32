@@ -37,10 +37,14 @@
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "esp_partition.h"
 #include "esp_random.h"
+#include "esp_tts.h"
+#include "esp_tts_voice_template.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "muse_settings.h"
 #include "sdkconfig.h"
@@ -52,11 +56,14 @@ static const char *TAG = "muse_tts";
 #define VOLCANO_TTS_URL "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
 #define VOLCANO_LINE_MAX (64 * 1024)
 #define VOLCANO_TEXT_MAX 1020
+#define LOCAL_TTS_CHUNK_MAX 120
+#define LOCAL_TTS_SPEED 2
 #define TTS_CHUNK 2048
 
 typedef struct {
     char *text;
     uint32_t gen;
+    bool use_pcm;
 } tts_job_t;
 
 typedef struct {
@@ -68,8 +75,14 @@ typedef struct {
 static QueueHandle_t s_jobq, s_audioq;
 static atomic_uint s_gen;
 static atomic_uint s_state;
+static atomic_bool s_cur_is_pcm;
 static tts_chunk_t *s_cur;
 static size_t s_cur_off;
+static esp_tts_voice_t *s_local_voice;
+static esp_tts_handle_t s_local_tts;
+static esp_partition_mmap_handle_t s_voice_mmap;
+static bool s_local_tts_tried;
+static SemaphoreHandle_t s_init_done;
 
 static size_t volcano_sanitize(const char *src, char *dst, size_t dst_max)
 {
@@ -286,6 +299,188 @@ static bool volcano_speak(const char *text, uint32_t gen)
     return ok && got_audio;
 }
 
+static void local_tts_mmap_task(void *arg)
+{
+    (void)arg;
+    const esp_partition_t *part = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_FAT, "voice_data");
+    if (!part) {
+        ESP_LOGE(TAG, "local tts: voice_data partition not found");
+        goto out;
+    }
+    const void *voicedata = NULL;
+    esp_err_t err = esp_partition_mmap(part, 0, part->size, ESP_PARTITION_MMAP_DATA,
+                                       &voicedata, &s_voice_mmap);
+    if (err != ESP_OK || !voicedata) {
+        ESP_LOGE(TAG, "local tts: mmap voice_data failed (%s)", esp_err_to_name(err));
+        goto out;
+    }
+    s_local_voice = esp_tts_voice_set_init(&esp_tts_voice_template, (void *)voicedata);
+    if (!s_local_voice) {
+        ESP_LOGE(TAG, "local tts: esp_tts_voice_set_init failed");
+        goto out;
+    }
+    s_local_tts = esp_tts_create(s_local_voice);
+    if (!s_local_tts) {
+        ESP_LOGE(TAG, "local tts: esp_tts_create failed");
+        goto out;
+    }
+    ESP_LOGI(TAG, "local Chinese TTS ready (voice_data %lu bytes)", (unsigned long)part->size);
+out:
+    xSemaphoreGive(s_init_done);
+    vTaskDelete(NULL);
+}
+
+static bool local_tts_ensure_init(void)
+{
+    if (s_local_tts) return true;
+    if (s_local_tts_tried) return false;
+    s_local_tts_tried = true;
+    s_init_done = xSemaphoreCreateBinary();
+    if (!s_init_done) {
+        ESP_LOGE(TAG, "local tts: init sem failed");
+        return false;
+    }
+    /* esp_partition_mmap disables SPI flash cache, so it must run on an
+     * internal-RAM stack (never on a PSRAM-stacked worker task). */
+    if (xTaskCreate(local_tts_mmap_task, "tts_init", 4096, NULL, 5, NULL) == pdPASS) {
+        xSemaphoreTake(s_init_done, portMAX_DELAY);
+    } else {
+        ESP_LOGE(TAG, "local tts: init task failed");
+    }
+    vSemaphoreDelete(s_init_done);
+    s_init_done = NULL;
+    return s_local_tts != NULL;
+}
+
+static size_t next_tts_chunk(const char *src, size_t max_bytes)
+{
+    size_t len = strlen(src);
+    if (len <= max_bytes) return len;
+    size_t best_punct = 0;
+    size_t last_cp = 0;
+    size_t i = 0;
+    while (i < len) {
+        unsigned char c = (unsigned char)src[i];
+        size_t clen = 1;
+        if ((c & 0xE0) == 0xC0) clen = 2;
+        else if ((c & 0xF0) == 0xE0) clen = 3;
+        else if ((c & 0xF8) == 0xF0) clen = 4;
+        if (i + clen > max_bytes) break;
+        i += clen;
+        last_cp = i;
+        if (clen == 1 && (c == '.' || c == '!' || c == '?' || c == ';' || c == ',' || c == '\n')) {
+            best_punct = i;
+        } else if (clen == 3 && i >= 3) {
+            const unsigned char *p = (const unsigned char *)(src + i - 3);
+            if ((p[0] == 0xE3 && p[1] == 0x80 && (p[2] == 0x82 || p[2] == 0x81)) ||
+                (p[0] == 0xEF && p[1] == 0xBC && (p[2] == 0x81 || p[2] == 0x9F || p[2] == 0x8C || p[2] == 0x9B))) {
+                best_punct = i;
+            }
+        }
+    }
+    if (best_punct >= max_bytes / 3) return best_punct;
+    return last_cp ? last_cp : max_bytes;
+}
+
+static size_t local_tts_sanitize(const char *src, char *dst, size_t dst_max)
+{
+    size_t w = 0;
+    const unsigned char *s = (const unsigned char *)src;
+    while (*s && w + 4 < dst_max) {
+        unsigned char c = *s;
+        if (c < 0x80) {
+            if (c >= 0x20 && c < 0x7F) {
+                dst[w++] = (char)c;
+            } else if (c == '\n' || c == '\r' || c == '\t') {
+                if (w > 0 && dst[w - 1] != ' ') dst[w++] = ' ';
+            }
+            s++;
+            continue;
+        }
+        if ((c & 0xE0) == 0xC0 && s[1]) {
+            /* Skip 2-byte symbols/diacritics that esp_tts v1.7 ignores/chokes on. */
+            s += 2;
+            continue;
+        }
+        if ((c & 0xF0) == 0xE0 && s[1] && s[2]) {
+            uint32_t cp = ((uint32_t)(c & 0x0F) << 12) |
+                          ((uint32_t)(s[1] & 0x3F) << 6) |
+                          (uint32_t)(s[2] & 0x3F);
+            /* Keep CJK Unified Ideographs + CJK/fullwidth punctuation only. */
+            if ((cp >= 0x4E00 && cp <= 0x9FFF) ||
+                (cp >= 0x3000 && cp <= 0x303F) ||
+                (cp >= 0xFF00 && cp <= 0xFFEF)) {
+                dst[w++] = (char)s[0];
+                dst[w++] = (char)s[1];
+                dst[w++] = (char)s[2];
+            }
+            s += 3;
+            continue;
+        }
+        if ((c & 0xF8) == 0xF0 && s[1] && s[2] && s[3]) {
+            /* Drop 4-byte UTF-8 emojis (known crash/hang hazard in esp_tts v1.7). */
+            s += 4;
+            continue;
+        }
+        s++;
+    }
+    dst[w] = '\0';
+    return w;
+}
+
+static bool local_tts_speak(const char *text, uint32_t gen)
+{
+    if (!s_local_tts) return false;
+    char *clean = (char *)heap_caps_malloc(VOLCANO_TEXT_MAX + 1,
+                                           MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!clean) return false;
+    size_t clen = local_tts_sanitize(text, clean, VOLCANO_TEXT_MAX + 1);
+    if (!clen) {
+        heap_caps_free(clean);
+        return false;
+    }
+    bool got_audio = false;
+    const char *p = clean;
+    char seg[LOCAL_TTS_CHUNK_MAX + 1];
+    int seg_idx = 0;
+    while (*p && atomic_load(&s_gen) == gen) {
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+        if (!*p) break;
+        size_t n = next_tts_chunk(p, LOCAL_TTS_CHUNK_MAX);
+        if (!n) break;
+        memcpy(seg, p, n);
+        seg[n] = '\0';
+        p += n;
+        seg_idx++;
+        ESP_LOGI(TAG, "local tts seg %d (%u B)", seg_idx, (unsigned)n);
+        if (esp_tts_parse_chinese(s_local_tts, seg)) {
+            int len = 0;
+            do {
+                if (atomic_load(&s_gen) != gen) {
+                    esp_tts_stream_reset(s_local_tts);
+                    heap_caps_free(clean);
+                    return false;
+                }
+                short *pcm = esp_tts_stream_play(s_local_tts, &len, LOCAL_TTS_SPEED);
+                if (len > 0 && pcm) {
+                    got_audio = true;
+                    if (!tts_enqueue((const uint8_t *)pcm, (size_t)len * sizeof(short), gen)) {
+                        esp_tts_stream_reset(s_local_tts);
+                        heap_caps_free(clean);
+                        return false;
+                    }
+                }
+                vTaskDelay(1);
+            } while (len > 0);
+        }
+        esp_tts_stream_reset(s_local_tts);
+        vTaskDelay(1);
+    }
+    heap_caps_free(clean);
+    return got_audio;
+}
+
 static void tts_worker(void *arg)
 {
     (void)arg;
@@ -296,11 +491,12 @@ static void tts_worker(void *arg)
         uint32_t gen = job.gen;
         bool was = false;
         if (atomic_load(&s_gen) == gen) {
-            if (muse_settings_tts_volcano() && muse_settings_tts_volcano_key_set()) {
-                ESP_LOGI(TAG, "speking reply via Volcano TTS");
+            if (!job.use_pcm) {
+                ESP_LOGI(TAG, "speaking reply via Volcano TTS");
                 was = volcano_speak(job.text, gen);
             } else {
-                ESP_LOGW(TAG, "local TTS cannot feed the MP3 provider; showing text only");
+                ESP_LOGI(TAG, "speaking reply via local Chinese TTS");
+                was = local_tts_speak(job.text, gen);
             }
         }
         heap_caps_free(job.text);
@@ -345,8 +541,14 @@ static bool tts_start(const char *text)
     atomic_store(&s_gen, gen);
     tts_drop_chunks();
     tts_drop_jobs();
+    bool use_volcano = muse_settings_tts_volcano() && muse_settings_tts_volcano_key_set();
+    bool use_pcm = !use_volcano;
+    if (muse_settings_tts_volcano() && !muse_settings_tts_volcano_key_set()) {
+        ESP_LOGW(TAG, "Volcano TTS selected without API key; falling back to local Chinese TTS");
+    }
+    atomic_store(&s_cur_is_pcm, use_pcm);
     atomic_store(&s_state, (uint32_t)MUSE_TTS_RUNNING);
-    tts_job_t job = {.text = clean, .gen = gen};
+    tts_job_t job = {.text = clean, .gen = gen, .use_pcm = use_pcm};
     if (xQueueSend(s_jobq, &job, 0) != pdTRUE) {
         heap_caps_free(clean);
         atomic_store(&s_state, (uint32_t)MUSE_TTS_FAILED);
@@ -398,11 +600,17 @@ static void tts_cancel(void)
     tts_drop_jobs();
 }
 
+static bool tts_is_pcm(void)
+{
+    return atomic_load(&s_cur_is_pcm);
+}
+
 static const muse_tts_provider_t s_provider = {
     .start = tts_start,
     .read = tts_read,
     .state = tts_state,
     .cancel = tts_cancel,
+    .is_pcm = tts_is_pcm,
 };
 
 void muse_tts_engine_init(void)
@@ -415,10 +623,11 @@ void muse_tts_engine_init(void)
         return;
     }
     atomic_store(&s_state, (uint32_t)MUSE_TTS_IDLE);
-    if (xTaskCreateWithCaps(tts_worker, "muse_tts", 16384, NULL, 5, NULL,
+    if (xTaskCreateWithCaps(tts_worker, "muse_tts", 32768, NULL, 3, NULL,
                             MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
         ESP_LOGE(TAG, "TTS worker task failed");
         return;
     }
+    (void)local_tts_ensure_init();
     muse_tts_set_provider(&s_provider);
 }
