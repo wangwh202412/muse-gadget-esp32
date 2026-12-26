@@ -28,3 +28,6 @@ void muse_tf_set_active(bool active);
 
 /* Bench-only helper: opens a card path after switching to the TF tile. */
 void muse_tf_bench_open(const char *path);
+
+/* True while the TF page is playing an MP3 or showing an image. */
+bool muse_tf_is_busy(void);

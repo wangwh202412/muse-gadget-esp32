@@ -1958,3 +1958,8 @@ void muse_tf_bench_open(const char *path)
     (void)path;
 #endif
 }
+
+bool muse_tf_is_busy(void)
+{
+    return muse_tf_media_is_busy();
+}

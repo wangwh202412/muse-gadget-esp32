@@ -3995,6 +3995,13 @@ static void update_chrome(float now)
 #if CONFIG_MUSE_LATEST_REPLY
         reading = active == muse_latest_reply_tile();
 #endif
+#if CONFIG_MUSE_LICHUANG_SD
+        /* Keep the TF page open while playing an MP3 or viewing an image so
+         * the 30 s idle close does not interrupt playback. */
+        if (s_tf && active == s_tf && muse_tf_is_busy()) {
+            reading = true;
+        }
+#endif
         bool at_main = false;
 #if CONFIG_MUSE_HOME_PAGE
         at_main = (s_wx_home && active == s_wx_home);
