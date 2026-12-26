@@ -56,6 +56,10 @@ CONFIG_MUSE_KOMARI_URL=""
 # can be pointed at a self-hosted server from Settings.
 CONFIG_MUSE_XIAOZHI_PAGE=y
 
+# Internet radio page (yoRadio style): HTTP/HTTPS MP3 streams + ICY metadata
+# + optional /sdcard/radio.txt or /sdcard/radio.m3u custom stations.
+CONFIG_MUSE_RADIO_PAGE=y
+
 # The Waveshare schematic lists a TF slot on SPI (CMD 1, CLK 2, D0 3,
 # CS 41); use the TF UI, HTTP server, MP3 playback and image preview there.
 # The slot is independent of the optional Lichuang camera hardware.

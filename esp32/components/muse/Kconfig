@@ -1342,4 +1342,14 @@ endif
           First-run default for the Xiaozhi OTA endpoint; the
           settings page can change it afterwards (stored in NVS).
 
+    config MUSE_RADIO_PAGE
+        bool "Internet radio page (yoRadio style)"
+        depends on MUSE_HOME_PAGE
+        default n
+        help
+          Adds a tile after the TF card page that streams live
+          HTTP/HTTPS MP3 internet radio stations with ICY metadata,
+          a 256 KB PSRAM ring buffer, real-time 20-band tricolor VU
+          meter, and optional TF card custom playlists.
+
 endmenu

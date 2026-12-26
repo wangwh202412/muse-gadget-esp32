@@ -26,6 +26,9 @@
 #if CONFIG_MUSE_LICHUANG_SD
 #include "muse_tf.h"
 #endif
+#if CONFIG_MUSE_RADIO_PAGE
+#include "muse_radio.h"
+#endif
 #include "muse_swipe.h"
 #include "muse_mic_ring.h"
 #include "muse_touch.h"
@@ -211,6 +214,9 @@ static lv_obj_t *s_komari;
 #if CONFIG_MUSE_LICHUANG_SD
 static lv_obj_t *s_tf;
 #endif
+#if CONFIG_MUSE_RADIO_PAGE
+static lv_obj_t *s_radio;
+#endif
 #if CONFIG_MUSE_HOME_PAGE
 static lv_obj_t *s_wx_home;   /* the Home tile: clock, weather, AQI, forecast */
 #endif
@@ -237,6 +243,9 @@ static void tile_changed_cb(lv_event_t *e)
 #endif
 #if CONFIG_MUSE_LICHUANG_SD
     muse_tf_set_active(active == s_tf);
+#endif
+#if CONFIG_MUSE_RADIO_PAGE
+    muse_radio_set_active(active == s_radio);
 #endif
 #if CONFIG_MUSE_LATEST_REPLY
     muse_latest_reply_set_visible(active == muse_latest_reply_tile());
@@ -275,10 +284,14 @@ bool muse_ui_volume_swiping(void)
     return s_volume_swiping;
 }
 static lv_obj_t *s_settings;
+static lv_obj_t *s_first_tile; /* leftmost tile in s_tv for circular wrap */
+static lv_obj_t *s_wrap_start_tile;
+static int32_t s_wrap_sx;
+static int32_t s_wrap_sy;
 static lv_obj_t *s_status;     /* the Status page, one swipe right of the home */
 /* Every optional tile adds a page dot: the latest reply, Komari, Xiaozhi,
  * Status (on the v1.0 home), the face, TF and Settings: at most seven. */
-#define PAGE_DOTS 7
+#define PAGE_DOTS 8
 static lv_obj_t *s_dots[PAGE_DOTS];
 static int s_ndots;
 /* The v1.0 home: the reference layout on every full-layout touch
@@ -316,6 +329,10 @@ static int page_dot_index(lv_obj_t *active)
     i++;
 #if CONFIG_MUSE_LICHUANG_SD
     if (active == s_tf) return i;
+    i++;
+#endif
+#if CONFIG_MUSE_RADIO_PAGE
+    if (active == s_radio) return i;
     i++;
 #endif
     return i;   /* Settings */
@@ -2717,7 +2734,12 @@ static void build_screen(void)
         s_tf = lv_tileview_add_tile(s_tv, col++, 0, LV_DIR_HOR);
         muse_tf_build(s_tf);
 #endif
+#if CONFIG_MUSE_RADIO_PAGE
+        s_radio = lv_tileview_add_tile(s_tv, col++, 0, LV_DIR_HOR);
+        muse_radio_build(s_radio);
+#endif
         s_settings = lv_tileview_add_tile(s_tv, col++, 0, LV_DIR_LEFT);
+        s_first_tile = lv_obj_get_child(s_tv, 0);
         lv_obj_add_event_cb(s_tv, tile_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
         face = s_face;
         if (left_pages) {
@@ -3261,6 +3283,27 @@ static void on_any_release(lv_event_t *e)
 {
     (void)e;
     s_press_us = 0;
+    /* Circular horizontal swipe wrap at the first and last tiles. */
+    if (s_tv && s_first_tile && s_settings && s_swipe_indev &&
+        s_swipe_enabled && !s_touch_talk_down && !s_volume_swiping &&
+        s_wrap_start_tile && s_wrap_start_tile == lv_tileview_get_tile_active(s_tv)) {
+        lv_point_t wp;
+        lv_indev_get_point(s_swipe_indev, &wp);
+        int dx = (int)wp.x - (int)s_wrap_sx;
+        int dy = (int)wp.y - (int)s_wrap_sy;
+        int adx = dx < 0 ? -dx : dx;
+        int ady = dy < 0 ? -dy : dy;
+        if (adx >= 70 && adx > ady * 2) {
+            if (dx < 0 && s_wrap_start_tile == s_settings) {
+                lv_tileview_set_tile(s_tv, s_first_tile, LV_ANIM_OFF);
+                lv_obj_send_event(s_tv, LV_EVENT_VALUE_CHANGED, NULL);
+            } else if (dx > 0 && s_wrap_start_tile == s_first_tile) {
+                lv_tileview_set_tile(s_tv, s_settings, LV_ANIM_OFF);
+                lv_obj_send_event(s_tv, LV_EVENT_VALUE_CHANGED, NULL);
+            }
+        }
+    }
+    s_wrap_start_tile = NULL;
     swipe_lift();   /* the lift's own point, then up (its swiped stays for the click events after it) */
 #if CONFIG_MUSE_BOARD_WXM_WG1200
     wg1200_swipe_release();
@@ -3282,6 +3325,7 @@ static void drop_held_touch(void)
     }
     if (any) {
         s_swipe.down = false;
+        s_wrap_start_tile = NULL;
         muse_home_touch_lost();
 #if CONFIG_MUSE_GADGET_BLE_LIVE_CALL
         muse_call_touch_lost();
@@ -3383,6 +3427,7 @@ static void on_swipe_click(lv_event_t *e)
 
 /* How long the UI has been idle for the menu's close: LVGL's own count, or
  * for a touch held past STUCK_PRESS_MS, the time since it stopped counting. */
+static uint32_t ui_inactive_ms(void) __attribute__((unused));
 static uint32_t ui_inactive_ms(void)
 {
     uint32_t idle = lv_display_get_inactive_time(NULL);
@@ -3418,6 +3463,13 @@ static void on_any_press(lv_event_t *e)
      * the update card's too: a swipe before the card was on show is that touch's, never this one's (its swiped stays
      * readable only until the next touch-down). */
     swipe_down(lv_event_get_user_data(e));
+    s_wrap_start_tile = s_tv ? lv_tileview_get_tile_active(s_tv) : NULL;
+    if (s_swipe_indev) {
+        lv_point_t wp;
+        lv_indev_get_point(s_swipe_indev, &wp);
+        s_wrap_sx = wp.x;
+        s_wrap_sy = wp.y;
+    }
 #if CONFIG_MUSE_GADGET_BLE_AUDIO
     if (s_pair_ok == PAIR_OK_UPDATE && muse_local_press_prompting() && atomic_load(&s_ask_shown)) {
         /* The update card's Confirm, a real tap on it, confirms the update (on_pair_ok, at the tap's release on the
@@ -3530,6 +3582,9 @@ static void update_control_hints(muse_mode_t mode)
 #if CONFIG_MUSE_LICHUANG_SD
     if (active == s_tf) settings = false;
 #endif
+#if CONFIG_MUSE_RADIO_PAGE
+    if (active == s_radio) settings = false;
+#endif
     settings = settings || muse_passcode_ui_locked_face() || muse_passcode_ui_covering();   /* locked: no key hints */
     lv_obj_t *const icons[3] = { s_ptt_hint, s_spk_hint, s_pwr_hint };
     for (int i = 0; i < 3; i++) {
@@ -3620,6 +3675,9 @@ static void build_overlays(void)
     ndots++;
 #endif
 #if CONFIG_MUSE_LICHUANG_SD
+    ndots++;
+#endif
+#if CONFIG_MUSE_RADIO_PAGE
     ndots++;
 #endif
     s_ndots = s_tv ? ndots : 0;
@@ -3989,35 +4047,8 @@ static void update_chrome(float now)
         if (s_home && s_status && scroll_x < face_x && scroll_x > lv_obj_get_x(s_status) - s_w) {
             muse_status_tick();
         }
-        /* The menu (and Status) close to the home after 30 s untouched;
-         * the latest reply is a page to read, not a menu: it stays. */
-        bool reading = false;
-#if CONFIG_MUSE_LATEST_REPLY
-        reading = active == muse_latest_reply_tile();
-#endif
-#if CONFIG_MUSE_LICHUANG_SD
-        /* Keep the TF page open while playing an MP3 or viewing an image so
-         * the 30 s idle close does not interrupt playback. */
-        if (s_tf && active == s_tf && muse_tf_is_busy()) {
-            reading = true;
-        }
-#endif
-        bool at_main = false;
-#if CONFIG_MUSE_HOME_PAGE
-        at_main = (s_wx_home && active == s_wx_home);
-#endif
-        if (active != s_face && !at_main && !reading && ui_inactive_ms() > MENU_IDLE_CLOSE_MS) {
-            muse_settings_ui_go_home();
-#if CONFIG_MUSE_HOME_PAGE
-            if (s_wx_home) {
-                lv_tileview_set_tile(s_tv, s_wx_home, LV_ANIM_OFF);
-            } else {
-                muse_ui_show_face();
-            }
-#else
-            muse_ui_show_face();
-#endif
-        }
+        /* Automatic 30 s idle return to home disabled: stay on the active page. */
+        (void)MENU_IDLE_CLOSE_MS;
     }
 
     /* Joining, the icon blinks: the compact layout has no state label. */
@@ -4968,6 +4999,10 @@ void muse_ui_page_name(char *buf, size_t n)
     } else if (s_tf && lv_tileview_get_tile_active(s_tv) == s_tf) {
         strlcpy(buf, "tf", n);
 #endif
+#if CONFIG_MUSE_RADIO_PAGE
+    } else if (s_radio && lv_tileview_get_tile_active(s_tv) == s_radio) {
+        strlcpy(buf, "radio", n);
+#endif
     } else if (lv_tileview_get_tile_active(s_tv) != s_settings) {
         strlcpy(buf, "face", n);
     } else if (muse_settings_ui_in_subpage()) {
@@ -5537,6 +5572,10 @@ void muse_ui_goto(const char *page)
 #if CONFIG_MUSE_LICHUANG_SD
     } else if (!strcmp(page, "tf") && s_tf) {
         lv_tileview_set_tile(s_tv, s_tf, LV_ANIM_OFF);
+#endif
+#if CONFIG_MUSE_RADIO_PAGE
+    } else if (!strcmp(page, "radio") && s_radio) {
+        lv_tileview_set_tile(s_tv, s_radio, LV_ANIM_OFF);
 #endif
     } else if (!strncmp(page, "settings", 8)) {
         lv_tileview_set_tile(s_tv, s_settings, LV_ANIM_OFF);
