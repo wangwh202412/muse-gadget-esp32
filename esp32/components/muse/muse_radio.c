@@ -130,6 +130,7 @@ static const builtin_station_t BUILTIN_STATIONS[] = {
     { "SomaFM Lush",         "http://ice4.somafm.com/lush-128-mp3" },
     { "SomaFM DeepSpace",    "http://ice4.somafm.com/deepspaceone-128-mp3" },
     { "SomaFM DroneZone",    "http://ice4.somafm.com/dronezone-128-mp3" },
+    { "MANGORADIO (DE)",     "http://mangoradio.stream.laut.fm/mangoradio" },
     /* 怀旧 / 特色 / 华语主题流 */
     { "上海丽都老歌",        "https://radio.nitro-server.uk/listen/1940sshanghaioldtimesmusicradio/radio.mp3" },
     { "中国古典音乐",        "https://radio.chinesemusicworld.com/chinesemusic.mp3" },
@@ -157,6 +158,11 @@ static const builtin_station_t BUILTIN_STATIONS[] = {
     { "深圳音乐广播",        "http://lhttp.qingting.fm/live/1278/64k.mp3" },
     { "北京交通广播",        "http://lhttp.qingting.fm/live/332/64k.mp3" },
     { "北京文艺广播",        "http://lhttp.qingting.fm/live/336/64k.mp3" },
+    /* 来自 passport-os 城市电台预置 (蜻蜓 CDN) */
+    { "怀旧音乐 (经典老歌)", "http://lhttp.qingting.fm/live/4804/64k.mp3" },
+    { "清晨音乐 (轻松旋律)", "http://lhttp.qingting.fm/live/4915/64k.mp3" },
+    { "两广之声 (粤语音乐)", "http://lhttp.qingting.fm/live/20500149/64k.mp3" },
+    { "羊城交通",            "http://lhttp.qingting.fm/live/1262/64k.mp3" },
 };
 #define BUILTIN_COUNT (int)(sizeof(BUILTIN_STATIONS) / sizeof(BUILTIN_STATIONS[0]))
 
