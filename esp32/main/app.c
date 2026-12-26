@@ -243,6 +243,12 @@ static int64_t s_last_periodic_token_refresh_us = 0;
 static int64_t s_vm_auth_refresh_interval_us = VM_AUTH_REFRESH_RETRY_INTERVAL_US;
 static uint8_t s_vm_auth_refusals = 0;
 static bool s_vm_auth_refresh_pending = false;
+// A schedule_vm_auth_refresh() whose worker task could not be created (low
+// internal RAM). The request is kept and the heartbeat retries it, rather
+// than losing it behind the refresh interval floor.
+#define VM_AUTH_REFRESH_TASK_RETRY_US (5LL * 1000000LL)
+static bool s_vm_auth_refresh_task_retry = false;
+static int64_t s_vm_auth_refresh_task_retry_at_us = 0;
 // A device token refresh under way, on the network or storing its pair (ensure_access_token_ready_with_gate_held()).
 // The token service takes the refresh token as the request arrives and takes it once more, never twice, so a planned
 // restart (muse_restart(): an update, a setup, the console) waits for it, at most TOKEN_ROTATION_RESTART_WAIT_MS
@@ -2764,8 +2770,29 @@ static void schedule_vm_auth_refresh(void) {
     if (xTaskCreate(vm_auth_refresh_task, "vm_auth_rfsh", 8192, NULL, 4, NULL) != pdPASS) {
         auth_lock_take();
         s_vm_auth_refresh_pending = false;
+        s_vm_auth_refresh_task_retry = true;
+        s_vm_auth_refresh_task_retry_at_us = esp_timer_get_time() + VM_AUTH_REFRESH_TASK_RETRY_US;
         auth_lock_give();
-        ESP_LOGE(TAG, "failed to start VM credential refresh task");
+        ESP_LOGE(TAG, "failed to start VM credential refresh task; retrying in %llds",
+                 (long long)(VM_AUTH_REFRESH_TASK_RETRY_US / 1000000));
+    }
+}
+
+// Heartbeat tick: retry a refresh whose worker task could not be created.
+// Clears the attempt floor it stamped so the retry isn't held off for the
+// full refresh interval.
+static void vm_auth_refresh_task_retry_tick(void) {
+    bool due = false;
+    auth_lock_take();
+    if (s_vm_auth_refresh_task_retry
+        && esp_timer_get_time() >= s_vm_auth_refresh_task_retry_at_us) {
+        s_vm_auth_refresh_task_retry = false;
+        s_last_vm_auth_refresh_attempt_us = 0;
+        due = true;
+    }
+    auth_lock_give();
+    if (due) {
+        schedule_vm_auth_refresh();
     }
 }
 
@@ -7773,6 +7800,7 @@ void app_run(void) {
         owner_wipe_retire();   // a cleanup whose passcode save was still pending
 #endif
         run_deferred_resets();
+        vm_auth_refresh_task_retry_tick();
 #if CONFIG_MUSE_GADGET_BLE_AUDIO
         gadget_clear_poll();
 #endif
