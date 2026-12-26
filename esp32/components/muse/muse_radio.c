@@ -59,16 +59,20 @@ static const char *TAG = "muse_radio";
 #define RCOL_DIM        0x92a8ba
 #define RCOL_MUTED      0x607688
 
-/* Audio / stream buffering constants. */
+/* Audio / stream buffering constants.
+ * Non-Qingting direct MP3 streams (AsiaFM, TW, RTHK, SomaFM) fill continuously,
+ * so 16 KB initial prebuffer starts quickly while the 256 KB PSRAM ring absorbs
+ * Wi-Fi jitter; underruns refill to 32 KB before resuming. */
 #define RADIO_RING_SIZE   (256 * 1024)
-#define RADIO_PREBUF_SIZE (2560)       /* ~0.3 s at 64 kbps for fast tune-in */
-#define RADIO_REBUF_SIZE  (2048)
-#define RADIO_READ_CHUNK  (1024)       /* small reads lower first-audio latency */
+#define RADIO_PREBUF_SIZE (16 * 1024)
+#define RADIO_REBUF_SIZE  (32 * 1024)
+#define RADIO_READ_CHUNK  (4096)
+#define RADIO_HTTP_TMO_MS (12000)
 #define RADIO_IN_BYTES    8192
 #define RADIO_MONO_CAP    8192
-#define RADIO_MAX_ST      48
+#define RADIO_MAX_ST      64
 #define RADIO_NAME_MAX    64
-#define RADIO_URL_MAX     256
+#define RADIO_URL_MAX     512
 #define RADIO_META_MAX    128
 
 /* VU meter pixel dimensions (20 cols x 10 LEDs). */
@@ -107,7 +111,33 @@ typedef struct {
 } builtin_station_t;
 
 static const builtin_station_t BUILTIN_STATIONS[] = {
-    /* 上海本地台 (HTTP直链，跳过TLS握手更快开播) */
+    /* 极速直链华语 / 古典 (非蜻蜓 CDN，HTTP/1.0 200 连续流) */
+    { "AsiaFM 亚洲热歌",     "http://hot.asiafm.net:8000/asiafm" },
+    { "好家庭古典 97.7",     "http://test.taiwan-radio.tw:8000/TC.FM97.7" },
+    { "台北健康电台",        "http://fm901.cityfm.tw:8080/901.mp3" },
+    { "台湾台北一台",        "http://test.taiwan-radio.tw:8000/TP.AM1323" },
+    { "古典音乐台 97.7",     "http://59.120.88.155:8000/live.mp3" },
+    { "宝岛联播网 98.5",     "http://125.227.87.206:8000/FM98.5" },
+    /* 香港电台 RTHK (直链 MP3) */
+    { "RTHK 普通话台",       "http://stm.rthk.hk/radiopth" },
+    { "RTHK 2 音乐",         "http://stm.rthk.hk/radio2" },
+    { "RTHK 1 新闻",         "http://stm.rthk.hk/radio1" },
+    { "RTHK 5 文化戏曲",     "http://stm1.rthk.hk/radio5" },
+    /* 国际音乐台 (SomaFM 128k MP3，稳定连续流 + ICY 实时歌名) */
+    { "SomaFM Groove Salad", "http://ice4.somafm.com/groovesalad-128-mp3" },
+    { "SomaFM Secret Agent", "http://ice4.somafm.com/secretagent-128-mp3" },
+    { "SomaFM Space",        "http://ice4.somafm.com/spacestation-128-mp3" },
+    { "SomaFM Lush",         "http://ice4.somafm.com/lush-128-mp3" },
+    { "SomaFM DeepSpace",    "http://ice4.somafm.com/deepspaceone-128-mp3" },
+    { "SomaFM DroneZone",    "http://ice4.somafm.com/dronezone-128-mp3" },
+    /* 怀旧 / 特色 / 华语主题流 */
+    { "上海丽都老歌",        "https://radio.nitro-server.uk/listen/1940sshanghaioldtimesmusicradio/radio.mp3" },
+    { "中国古典音乐",        "https://radio.chinesemusicworld.com/chinesemusic.mp3" },
+    { "德云社相声",          "http://stream.zeno.fm/yqawwmweq8mtv" },
+    { "中国风歌曲",          "http://stream.zeno.fm/ftaareifzcyvv" },
+    { "雨声轻音乐",          "http://stream.zeno.fm/689zc32y4x8uv" },
+    { "俄中音乐台",          "http://stream.zeno.fm/txtltqtgns3vv" },
+    /* 上海本地台 (蜻蜓 CDN，脉冲推流，换网络环境可用) */
     { "动感101 (FM101.7)",   "http://lhttp.qingting.fm/live/274/64k.mp3" },
     { "Love Radio 103.7",    "http://lhttp.qingting.fm/live/273/64k.mp3" },
     { "经典947 (FM94.7)",    "http://lhttp.qingting.fm/live/267/64k.mp3" },
@@ -118,7 +148,7 @@ static const builtin_station_t BUILTIN_STATIONS[] = {
     { "海上财经",            "http://lhttp.qingting.fm/live/20500170/64k.mp3" },
     { "听·越剧",             "http://lhttp.qingting.fm/live/20500178/64k.mp3" },
     { "上海天气台",          "http://lhttp.qingting.fm/live/20500176/64k.mp3" },
-    /* 国内音乐 / 地方台 */
+    /* 国内音乐 / 地方台 (蜻蜓 CDN) */
     { "500首华语经典",       "http://lhttp.qtfm.cn/live/5022308/64k.mp3" },
     { "AsiaFM 亚洲音乐",     "http://lhttp.qingting.fm/live/5022405/64k.mp3" },
     { "AsiaFM 亚洲经典",     "http://lhttp.qingting.fm/live/5021912/64k.mp3" },
@@ -127,13 +157,6 @@ static const builtin_station_t BUILTIN_STATIONS[] = {
     { "深圳音乐广播",        "http://lhttp.qingting.fm/live/1278/64k.mp3" },
     { "北京交通广播",        "http://lhttp.qingting.fm/live/332/64k.mp3" },
     { "北京文艺广播",        "http://lhttp.qingting.fm/live/336/64k.mp3" },
-    /* 国际音乐台 (128k MP3，带 ICY 实时歌名) */
-    { "SomaFM Groove Salad", "http://ice4.somafm.com/groovesalad-128-mp3" },
-    { "SomaFM Secret Agent", "http://ice4.somafm.com/secretagent-128-mp3" },
-    { "SomaFM Space",        "http://ice4.somafm.com/spacestation-128-mp3" },
-    { "SomaFM Lush",         "http://ice4.somafm.com/lush-128-mp3" },
-    { "SomaFM DeepSpace",    "http://ice4.somafm.com/deepspaceone-128-mp3" },
-    { "SomaFM DroneZone",    "http://ice4.somafm.com/dronezone-128-mp3" },
 };
 #define BUILTIN_COUNT (int)(sizeof(BUILTIN_STATIONS) / sizeof(BUILTIN_STATIONS[0]))
 
@@ -161,6 +184,7 @@ static volatile uint32_t s_hz;
 static volatile uint32_t s_bitrate;
 static volatile int s_ch;
 static volatile uint32_t s_ring_pct;
+static volatile size_t s_prebuf_target = RADIO_PREBUF_SIZE;
 static volatile bool s_http_running;
 static volatile bool s_dec_running;
 static volatile uint8_t s_vu_target[VU_COLS];
@@ -507,7 +531,7 @@ static void radio_http_task(void *arg)
     }
 
     int retries = 0;
-    while (!s_stop && gen == s_gen && retries < 5) {
+    while (!s_stop && gen == s_gen && retries < 8) {
         if (!muse_wifi_connected()) {
             s_state = RADIO_ST_CONNECTING;
             set_meta("等待 Wi-Fi 连接...");
@@ -524,9 +548,9 @@ static void radio_http_task(void *arg)
             esp_http_client_config_t cfg = {
                 .url = cur_url,
                 .method = HTTP_METHOD_GET,
-                .timeout_ms = 4000,
+                .timeout_ms = RADIO_HTTP_TMO_MS,
                 .buffer_size = 4096,
-                .buffer_size_tx = 512,
+                .buffer_size_tx = 1024,
                 .crt_bundle_attach = esp_crt_bundle_attach,
                 .event_handler = http_hdr_cb,
                 .user_data = hc,
@@ -659,7 +683,7 @@ static void radio_http_task(void *arg)
         retries++;
         s_state = RADIO_ST_RECONNECT;
         set_meta("流中断，正在重连...");
-        for (int w = 0; w < 15 && !s_stop && gen == s_gen; w++) {
+        for (int w = 0; w < 6 && !s_stop && gen == s_gen; w++) {
             vTaskDelay(pdMS_TO_TICKS(100));
         }
     }
@@ -788,6 +812,7 @@ static void radio_dec_task(void *arg)
     size_t in_off = 0, in_len = 0, mono_len = 0, out_len = 0;
     uint32_t resamp_pos = 0, step = 0;
     bool primed = false;
+    s_prebuf_target = RADIO_PREBUF_SIZE;
 
     while (!s_stop && gen == s_gen) {
         if (s_paused) {
@@ -803,12 +828,12 @@ static void radio_dec_task(void *arg)
         }
         size_t avail = ring_count();
         if (!primed) {
-            if (avail < RADIO_PREBUF_SIZE) {
+            if (avail < s_prebuf_target) {
                 bool eof = false;
                 (void)ring_read(inbuf, 0, &eof);
                 if (eof && avail == 0) break;
                 if (!eof) {
-                    vTaskDelay(pdMS_TO_TICKS(15));
+                    vTaskDelay(pdMS_TO_TICKS(20));
                     continue;
                 }
             }
@@ -824,9 +849,10 @@ static void radio_dec_task(void *arg)
             if (got == 0 && in_len < 512) {
                 if (eof) break;
                 s_state = RADIO_ST_BUFFERING;
+                s_prebuf_target = RADIO_REBUF_SIZE;
                 memset((void *)s_vu_target, 0, sizeof(s_vu_target));
                 primed = false;
-                vTaskDelay(pdMS_TO_TICKS(10));
+                vTaskDelay(pdMS_TO_TICKS(20));
                 continue;
             }
         }
@@ -923,7 +949,7 @@ static bool radio_tune(int idx)
     s_gen++;
     /* Only wait briefly for the decoder so two writers never overlap on I2S;
      * stale HTTP tasks check gen and close themselves without blocking switch. */
-    for (int i = 0; i < 20 && s_dec_running; i++) {
+    for (int i = 0; i < 40 && s_dec_running; i++) {
         vTaskDelay(pdMS_TO_TICKS(5));
     }
 
@@ -952,7 +978,7 @@ static bool radio_tune(int idx)
     job->gen = s_gen;
 
     s_http_running = true;
-    if (xTaskCreateWithCaps(radio_http_task, "radio_http", 12288, job, 5, NULL,
+    if (xTaskCreateWithCaps(radio_http_task, "radio_http", 12288, job, 6, NULL,
                             MALLOC_CAP_SPIRAM) != pdPASS) {
         s_http_running = false;
         free(job);
@@ -962,7 +988,7 @@ static bool radio_tune(int idx)
     }
     s_dec_running = true;
     if (xTaskCreateWithCaps(radio_dec_task, "radio_dec", 32768,
-                            (void *)(uintptr_t)s_gen, 5, NULL,
+                            (void *)(uintptr_t)s_gen, 4, NULL,
                             MALLOC_CAP_SPIRAM) != pdPASS) {
         s_dec_running = false;
         s_stop = true;
@@ -1111,7 +1137,8 @@ static void update_ui(void)
     lv_obj_set_style_text_color(s_st_lbl, lv_color_hex(txt_col), 0);
     if (s_state == RADIO_ST_BUFFERING) {
         size_t kb = ring_count() / 1024;
-        snprintf(buf, sizeof(buf), "%s | %u/3KB", st_txt, (unsigned)kb);
+        size_t tgt_kb = s_prebuf_target / 1024;
+        snprintf(buf, sizeof(buf), "%s | %u/%uKB", st_txt, (unsigned)kb, (unsigned)tgt_kb);
     } else {
         snprintf(buf, sizeof(buf), "%s | %u%%", st_txt, (unsigned)s_ring_pct);
     }
