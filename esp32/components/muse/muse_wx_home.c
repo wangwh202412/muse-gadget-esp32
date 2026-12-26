@@ -69,11 +69,14 @@ static const char *TAG = "muse_home";
  * Plain hex numbers: mk_label/mk_panel take uint32_t; style calls
  * wrap them with lv_color_hex(). */
 #define COL_BG      0x0a141f
-#define COL_PANEL   0x14304a
-#define COL_PANEL2  0x102539
+#define COL_PANEL   0x12283e
+#define COL_PANEL2  0x0e2032
+#define COL_BORDER  0x234668
+#define COL_BORDER2 0x1c3854
 #define COL_TEXT    0xffffff
-#define COL_DIM     0x9db4c0
-#define COL_LINE    0x2a4a66
+#define COL_DIM     0x96aebe
+#define COL_MUTED   0x6c8698
+#define COL_LINE    0x1c3854
 #define COL_WARM    0xffa657   /* forecast high: warm orange */
 #define COL_COLD    0x79c0ff   /* forecast low: cool blue */
 #define COL_ACCENT  0x7ee7d0   /* the big current temperature, teal */
@@ -110,6 +113,9 @@ static home_wx_t s_shown;               /* what the labels currently say */
 
 static lv_obj_t *s_city_lbl;
 static lv_obj_t *s_time_lbl;
+static lv_obj_t *s_clock_box;
+static lv_obj_t *s_time_hh;
+static lv_obj_t *s_time_mm;
 static lv_obj_t *s_date_lbl;
 static lv_obj_t *s_temp_lbl;
 static lv_obj_t *s_wx_icon;    /* colorful condition icon, main panel */
@@ -120,6 +126,7 @@ static lv_obj_t *s_slash_lbl;
 static lv_obj_t *s_lo_lbl;
 static lv_obj_t *s_hum_lbl;
 static lv_obj_t *s_aqi_chip;
+static lv_obj_t *s_aqi_dot;
 static lv_obj_t *s_aqi_lbl;
 static lv_obj_t *s_day_wd[WX_FORECAST_DAYS];
 static lv_obj_t *s_day_dt[WX_FORECAST_DAYS];
@@ -127,6 +134,8 @@ static lv_obj_t *s_day_cd[WX_FORECAST_DAYS];
 static lv_obj_t *s_day_ic[WX_FORECAST_DAYS];
 static lv_obj_t *s_day_hi[WX_FORECAST_DAYS];
 static lv_obj_t *s_day_lo[WX_FORECAST_DAYS];
+static lv_obj_t *s_day_bar_cold[WX_FORECAST_DAYS];
+static lv_obj_t *s_day_bar_warm[WX_FORECAST_DAYS];
 static int s_last_min = -1;
 static bool s_clock_synced;
 
@@ -169,10 +178,20 @@ static bool s_big;                  /* the 480x480 layout (2.16) */
  * again from the 1 s tick and fixes itself once sizes are real. */
 static void layout_status_icons(void)
 {
-    if (!s_stat[0] || !s_time_lbl || !s_city_lbl) return;
-    int bar_x = s_big ? 44 : 12;
-    int pitch = s_big ? 24 : 22;
-    int icon_y = s_big ? 12 : 4;
+    if (!s_stat[0] || !s_city_lbl) return;
+    if (s_big) {
+        /* 5 active status icons (skip unused camera [4]) at 28 px pitch. */
+        static const int active_idx[5] = {0, 1, 2, 3, 5};
+        for (int i = 0; i < 5; i++) {
+            lv_obj_set_pos(s_stat[active_idx[i]], 44 + i * 28, 12);
+        }
+        lv_obj_add_flag(s_stat[4], LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    if (!s_time_lbl) return;
+    int bar_x = 12;
+    int pitch = 22;
+    int icon_y = 4;
     for (int i = 0; i < STAT_N; i++) {
         lv_obj_set_pos(s_stat[i], bar_x + i * pitch, icon_y);
     }
@@ -183,7 +202,7 @@ static void layout_status_icons(void)
         int cx = lv_obj_get_x(s_city_lbl);
         int cy = lv_obj_get_y(s_city_lbl);
         if (city_w > 0) {
-            lv_obj_set_x(s_date_lbl, cx + city_w + (s_big ? 12 : 8));
+            lv_obj_set_x(s_date_lbl, cx + city_w + 8);
         }
         if (city_h > 0 && date_h > 0) {
             lv_obj_set_y(s_date_lbl, cy + (city_h - date_h) / 2 + 1);
@@ -361,16 +380,20 @@ static int weekday_of(int y, int m, int d)
 static const char *const WEEKDAYS[7] = {
     "星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"
 };
+static const char *const WEEKDAYS_SHORT[7] = {
+    "周日", "周一", "周二", "周三", "周四", "周五", "周六"
+};
 
 /* US AQI bands with the familiar Chinese grades. Approximate against
  * China's own AQI, which Open-Meteo does not publish. */
-static const char *aqi_band(int aqi, uint32_t *color)
+static const char *aqi_band(int aqi, uint32_t *fg, uint32_t *bg)
 {
-    if (aqi <= 50)  { *color = 0x3fb950; return "优"; }
-    if (aqi <= 100) { *color = 0xd29922; return "良"; }
-    if (aqi <= 150) { *color = 0xdb6d28; return "轻度"; }
-    if (aqi <= 200) { *color = 0xcf222e; return "中度"; }
-    *color = 0x6e40c9;
+    if (aqi <= 50)  { *fg = 0x3fb950; *bg = 0x123322; return "优"; }
+    if (aqi <= 100) { *fg = 0xd29922; *bg = 0x332810; return "良"; }
+    if (aqi <= 150) { *fg = 0xdb6d28; *bg = 0x361e12; return "轻度"; }
+    if (aqi <= 200) { *fg = 0xf85149; *bg = 0x3a181a; return "中度"; }
+    *fg = 0xa371f7;
+    *bg = 0x241938;
     return "重度";
 }
 
@@ -480,9 +503,16 @@ static void update_clock(void)
         if (s_clock_synced || s_last_min != -2) {
             s_clock_synced = false;
             s_last_min = -2;
-            lv_label_set_text(s_time_lbl, "--:--");
+            if (s_big && s_time_hh && s_time_mm) {
+                lv_obj_set_style_text_font(s_time_hh, &lv_font_montserrat_28, 0);
+                lv_obj_set_style_text_font(s_time_mm, &lv_font_montserrat_28, 0);
+                lv_label_set_text(s_time_hh, "--");
+                lv_label_set_text(s_time_mm, "--");
+            } else if (s_time_lbl) {
+                lv_label_set_text(s_time_lbl, "--:--");
+            }
             set_cjk(s_date_lbl, "等待对时",
-                    s_big ? &lv_font_montserrat_20
+                    s_big ? &lv_font_montserrat_16
                           : &lv_font_montserrat_14);
         }
         return;
@@ -495,11 +525,21 @@ static void update_clock(void)
     s_clock_synced = true;
     s_last_min = tmv.tm_min;
     char buf[48];
-    snprintf(buf, sizeof buf, "%02d:%02d", tmv.tm_hour, tmv.tm_min);
-    lv_label_set_text(s_time_lbl, buf);
+    if (s_big && s_time_hh && s_time_mm) {
+        LV_FONT_DECLARE(muse_font_digit_480);
+        lv_obj_set_style_text_font(s_time_hh, &muse_font_digit_480, 0);
+        lv_obj_set_style_text_font(s_time_mm, &muse_font_digit_480, 0);
+        snprintf(buf, sizeof buf, "%02d", tmv.tm_hour);
+        lv_label_set_text(s_time_hh, buf);
+        snprintf(buf, sizeof buf, "%02d", tmv.tm_min);
+        lv_label_set_text(s_time_mm, buf);
+    } else if (s_time_lbl) {
+        snprintf(buf, sizeof buf, "%02d:%02d", tmv.tm_hour, tmv.tm_min);
+        lv_label_set_text(s_time_lbl, buf);
+    }
     snprintf(buf, sizeof buf, "%d月%d日 %s", tmv.tm_mon + 1, tmv.tm_mday,
              WEEKDAYS[tmv.tm_wday]);
-    set_cjk(s_date_lbl, buf, s_big ? &lv_font_montserrat_20
+    set_cjk(s_date_lbl, buf, s_big ? &lv_font_montserrat_16
                                    : &lv_font_montserrat_14);
 }
 
@@ -537,7 +577,7 @@ static void update_weather(void)
         lv_point_t sz;
         lv_text_get_size(&sz, buf, lv_obj_get_style_text_font(s_temp_lbl, 0),
                          0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        lv_obj_set_x(s_cond_lbl, 96 + sz.x + 14);
+        lv_obj_set_x(s_cond_lbl, 100 + sz.x + 14);
     }
     lv_image_set_src(s_wx_icon, wx_icon_for_code(w.cur_code));
     lv_obj_remove_flag(s_wx_icon, LV_OBJ_FLAG_HIDDEN);
@@ -545,49 +585,99 @@ static void update_weather(void)
         char hi_buf[16], lo_buf[16];
         snprintf(hi_buf, sizeof hi_buf, "%d°", hi_t);
         snprintf(lo_buf, sizeof lo_buf, "%d°", lo_t);
-        set_cjk(s_hi_lbl, hi_buf, &lv_font_montserrat_20);
-        set_cjk(s_slash_lbl, "/", &lv_font_montserrat_20);
-        set_cjk(s_lo_lbl, lo_buf, &lv_font_montserrat_20);
+        lv_label_set_text(s_hi_lbl, hi_buf);
+        lv_label_set_text(s_slash_lbl, "/");
+        lv_label_set_text(s_lo_lbl, lo_buf);
         snprintf(buf, sizeof buf, "湿度 %s", hum_buf);
-        set_cjk(s_hum_lbl, buf, &lv_font_montserrat_20);
-        const lv_font_t *hf = home_font(&lv_font_montserrat_20);
+        set_cjk(s_hum_lbl, buf, &lv_font_montserrat_16);
+        const lv_font_t *hf = &lv_font_montserrat_20;
         lv_point_t sz_hi, sz_sl;
         lv_text_get_size(&sz_hi, hi_buf, hf, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         lv_text_get_size(&sz_sl, "/", hf, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        lv_obj_set_x(s_slash_lbl, 96 + sz_hi.x + 8);
-        lv_obj_set_x(s_lo_lbl, 96 + sz_hi.x + 8 + sz_sl.x + 8);
-        lv_obj_align(s_hum_lbl, LV_ALIGN_TOP_RIGHT, -14, 76);
+        lv_obj_set_x(s_slash_lbl, 100 + sz_hi.x + 8);
+        lv_obj_set_x(s_lo_lbl, 100 + sz_hi.x + 8 + sz_sl.x + 8);
+        lv_obj_align(s_hum_lbl, LV_ALIGN_TOP_RIGHT, -16, 87);
     } else {
         snprintf(buf, sizeof buf, "最高 %d° 最低 %d° 湿度 %s",
                  hi_t, lo_t, hum_buf);
         set_cjk(s_hilo_lbl, buf, &lv_font_montserrat_20);
     }
     if (w.aqi_valid) {
-        uint32_t color;
-        const char *band = aqi_band(w.aqi, &color);
-        lv_obj_set_style_bg_color(s_aqi_chip, lv_color_hex(color), 0);
-        snprintf(buf, sizeof buf, "空气 %s", band);
-        set_cjk(s_aqi_lbl, buf, s_big ? &lv_font_montserrat_20
-                                      : &lv_font_montserrat_14);
+        uint32_t fg, bg;
+        const char *band = aqi_band(w.aqi, &fg, &bg);
+        if (s_big) {
+            lv_obj_set_style_bg_color(s_aqi_chip, lv_color_hex(bg), 0);
+            lv_obj_set_style_border_color(s_aqi_chip, lv_color_hex(fg), 0);
+            if (s_aqi_dot) {
+                lv_obj_set_style_bg_color(s_aqi_dot, lv_color_hex(fg), 0);
+            }
+            lv_obj_set_style_text_color(s_aqi_lbl, lv_color_hex(fg), 0);
+            snprintf(buf, sizeof buf, "空气 %s", band);
+            set_cjk(s_aqi_lbl, buf, &lv_font_montserrat_16);
+        } else {
+            lv_obj_set_style_bg_color(s_aqi_chip, lv_color_hex(fg), 0);
+            snprintf(buf, sizeof buf, "空气 %s", band);
+            set_cjk(s_aqi_lbl, buf, &lv_font_montserrat_14);
+        }
         lv_obj_remove_flag(s_aqi_chip, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_add_flag(s_aqi_chip, LV_OBJ_FLAG_HIDDEN);
     }
-    /* The lower cards are the next three days, never today again. */
+    /* Compute 5-day global temperature span for relative range bars. */
+    int g_min = 999, g_max = -999;
+    if (s_big) {
+        for (int i = 0; i < WX_FORECAST_DAYS; i++) {
+            int lo = temp_round(w.days[i + 1].tmin);
+            int hi = temp_round(w.days[i + 1].tmax);
+            if (lo < g_min) g_min = lo;
+            if (hi > g_max) g_max = hi;
+        }
+    }
+    /* The lower cards are the next five days, never today again. */
     for (int i = 0; i < WX_FORECAST_DAYS; i++) {
         const home_day_t *d = &w.days[i + 1];
-        set_cjk(s_day_wd[i], WEEKDAYS[weekday_of(d->year, d->mon, d->day)],
-                s_big ? &lv_font_montserrat_20 : &lv_font_montserrat_14);
+        int wd_idx = weekday_of(d->year, d->mon, d->day);
+        int hi = temp_round(d->tmax);
+        int lo = temp_round(d->tmin);
+        if (s_big) {
+            set_cjk(s_day_wd[i], WEEKDAYS_SHORT[wd_idx], &lv_font_montserrat_16);
+        } else {
+            set_cjk(s_day_wd[i], WEEKDAYS[wd_idx], &lv_font_montserrat_14);
+        }
         snprintf(buf, sizeof buf, "%d/%d", d->mon, d->day);
         lv_label_set_text(s_day_dt[i], buf);
         set_cjk(s_day_cd[i], wmo_text(d->code),
-                s_big ? &lv_font_montserrat_20 : &lv_font_montserrat_14);
-        snprintf(buf, sizeof buf, "%d°", temp_round(d->tmax));
+                s_big ? &lv_font_montserrat_16 : &lv_font_montserrat_14);
+        snprintf(buf, sizeof buf, "%d°", hi);
         lv_label_set_text(s_day_hi[i], buf);
-        snprintf(buf, sizeof buf, "%d°", temp_round(d->tmin));
+        snprintf(buf, sizeof buf, "%d°", lo);
         lv_label_set_text(s_day_lo[i], buf);
         lv_image_set_src(s_day_ic[i], wx_icon_for_code(d->code));
         lv_obj_remove_flag(s_day_ic[i], LV_OBJ_FLAG_HIDDEN);
+        if (s_big && s_day_bar_cold[i] && s_day_bar_warm[i]) {
+            const int track_w = 56;
+            int span = g_max - g_min;
+            int sx0 = 0, sx1 = track_w;
+            if (span > 0) {
+                sx0 = (lo - g_min) * track_w / span;
+                sx1 = (hi - g_min) * track_w / span;
+            }
+            if (sx1 - sx0 < 10) {
+                int mid = (sx0 + sx1) / 2;
+                sx0 = mid - 5;
+                sx1 = mid + 5;
+                if (sx0 < 0) { sx0 = 0; sx1 = 10; }
+                if (sx1 > track_w) { sx1 = track_w; sx0 = track_w - 10; }
+            }
+            int seg_w = sx1 - sx0;
+            int half_w = seg_w / 2;
+            lv_obj_set_pos(s_day_bar_cold[i], sx0, 0);
+            lv_obj_set_size(s_day_bar_cold[i], half_w + 1, 5);
+            lv_obj_set_pos(s_day_bar_warm[i], sx0 + half_w, 0);
+            lv_obj_set_size(s_day_bar_warm[i], seg_w - half_w, 5);
+            lv_obj_remove_flag(s_day_bar_cold[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(s_day_bar_warm[i], LV_OBJ_FLAG_HIDDEN);
+        }
     }
 }
 
@@ -833,19 +923,47 @@ void muse_wx_home_build(lv_obj_t *tile)
     s_big = big;
     int edge = big ? 20 : 12;
 
-    /* Header row (below slim status bar): city + date on the left,
-     * big clock on the right. */
-    s_city_lbl = mk_label(tile, &lv_font_montserrat_20, COL_TEXT, edge,
-                          big ? 38 : 26);
+    /* Header row (below slim status bar): city + stacked date on the left,
+     * bold 40 px clock (with crisp vector colon dots) on the right. */
+    s_city_lbl = mk_label(tile, &lv_font_montserrat_20, COL_TEXT,
+                          big ? 26 : edge, big ? 36 : 26);
     set_cjk(s_city_lbl, CITIES[s_city_idx].zh, &lv_font_montserrat_20);
     s_date_lbl = mk_label(tile, &lv_font_montserrat_14, COL_DIM,
-                          edge + (big ? 58 : 44), big ? 42 : 28);
+                          big ? 26 : (edge + 44), big ? 68 : 28);
     set_cjk(s_date_lbl, "等待对时",
-            big ? &lv_font_montserrat_20 : &lv_font_montserrat_14);
-    s_time_lbl = mk_label(tile, &lv_font_montserrat_28, COL_TEXT, 0,
-                          big ? 36 : 24);
-    lv_label_set_text(s_time_lbl, "--:--");
-    lv_obj_align(s_time_lbl, LV_ALIGN_TOP_RIGHT, -edge, big ? 36 : 24);
+            big ? &lv_font_montserrat_16 : &lv_font_montserrat_14);
+    if (big) {
+        s_clock_box = lv_obj_create(tile);
+        lv_obj_remove_style_all(s_clock_box);
+        lv_obj_set_size(s_clock_box, LV_SIZE_CONTENT, 42);
+        lv_obj_set_flex_flow(s_clock_box, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(s_clock_box, LV_FLEX_ALIGN_END,
+                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(s_clock_box, 4, 0);
+        lv_obj_remove_flag(s_clock_box,
+                           LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        s_time_hh = lv_label_create(s_clock_box);
+        lv_obj_set_style_text_font(s_time_hh, &lv_font_montserrat_28, 0);
+        lv_obj_set_style_text_color(s_time_hh, lv_color_hex(COL_TEXT), 0);
+        lv_label_set_text(s_time_hh, "--");
+        lv_obj_t *colon = lv_obj_create(s_clock_box);
+        lv_obj_remove_style_all(colon);
+        lv_obj_set_size(colon, 6, 26);
+        lv_obj_remove_flag(colon, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_t *d1 = mk_panel(colon, 1, 4, 4, 4, COL_TEXT);
+        lv_obj_set_style_radius(d1, LV_RADIUS_CIRCLE, 0);
+        lv_obj_t *d2 = mk_panel(colon, 1, 18, 4, 4, COL_TEXT);
+        lv_obj_set_style_radius(d2, LV_RADIUS_CIRCLE, 0);
+        s_time_mm = lv_label_create(s_clock_box);
+        lv_obj_set_style_text_font(s_time_mm, &lv_font_montserrat_28, 0);
+        lv_obj_set_style_text_color(s_time_mm, lv_color_hex(COL_TEXT), 0);
+        lv_label_set_text(s_time_mm, "--");
+        lv_obj_align(s_clock_box, LV_ALIGN_TOP_RIGHT, -22, 41);
+    } else {
+        s_time_lbl = mk_label(tile, &lv_font_montserrat_28, COL_TEXT, 0, 24);
+        lv_label_set_text(s_time_lbl, "--:--");
+        lv_obj_align(s_time_lbl, LV_ALIGN_TOP_RIGHT, -edge, 24);
+    }
 
     /* Slim status bar: 6 native-20px icons on the left; battery group
      * (bolt + drawn cell + percent) on the right. */
@@ -904,32 +1022,33 @@ void muse_wx_home_build(lv_obj_t *tile)
     layout_status_icons();
     update_status_icons();
 
-    lv_obj_t *line = mk_panel(tile, edge, big ? 80 : 58,
+    lv_obj_t *line = mk_panel(tile, edge, big ? 94 : 58,
                               big ? W - 2 * edge : 296, 1, COL_LINE);
     lv_obj_set_style_radius(line, 0, 0);
 
-    /* Main panel: current conditions, the reference weather card's
-     * split: the colorful condition icon and the big teal temperature
-     * on the left; the condition text and the high/low/humidity line
-     * stacked on the right. Hidden pieces stay that way until the
-     * first valid fetch. */
-    lv_obj_t *main_panel = mk_panel(tile, big ? edge : 8, big ? 92 : 66,
+    /* Main panel: current conditions card with subtle 1 px border. */
+    lv_obj_t *main_panel = mk_panel(tile, big ? edge : 8, big ? 106 : 66,
                                     big ? W - 2 * edge : 304,
-                                    big ? 120 : 84, COL_PANEL);
+                                    big ? 124 : 84, COL_PANEL);
+    if (big) {
+        lv_obj_set_style_radius(main_panel, 16, 0);
+        lv_obj_set_style_border_color(main_panel, lv_color_hex(COL_BORDER), 0);
+        lv_obj_set_style_border_width(main_panel, 1, 0);
+    }
     s_wx_icon = lv_image_create(main_panel);
     lv_obj_remove_flag(s_wx_icon,
                        LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    /* Left column: icon above the big temperature; the condition and
-     * meta line keep to the right so nothing overlaps. */
-    lv_obj_set_pos(s_wx_icon, big ? 12 : 12, big ? 24 : 8);
     lv_image_set_src(s_wx_icon, &wx_cloudy);
     if (big) {
-        lv_image_set_scale(s_wx_icon, 512);   /* 36 -> 72 px, 2x */
+        lv_image_set_pivot(s_wx_icon, 0, 0);
+        lv_image_set_scale(s_wx_icon, 456);   /* 36 -> ~64 px */
+        lv_obj_set_pos(s_wx_icon, 18, 30);
+    } else {
+        lv_obj_set_pos(s_wx_icon, 12, 8);
     }
     lv_obj_add_flag(s_wx_icon, LV_OBJ_FLAG_HIDDEN);
     /* The big current temperature: the Mosaico 480 set's 40 px digit
-     * font (digits and '-' only, ~12 KB), a degree sign falls back to
-     * Montserrat 28 via the next-larger font. */
+     * font (digits only, ~12 KB), degree/minus fall back to Montserrat 28. */
     LV_FONT_DECLARE(muse_font_digit_480);
     static lv_font_t s_temp_font;
     if (!s_temp_font.line_height) {
@@ -937,93 +1056,112 @@ void muse_wx_home_build(lv_obj_t *tile)
         s_temp_font.fallback = &lv_font_montserrat_28;
     }
     s_temp_lbl = mk_label(main_panel, &s_temp_font,
-                          COL_ACCENT, big ? 96 : 56, big ? 12 : 10);
+                          COL_ACCENT, big ? 100 : 56, big ? 16 : 10);
     lv_label_set_text(s_temp_lbl, "--°");
     s_cond_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_TEXT,
-                          big ? 184 : 140, big ? 21 : 12);
+                          big ? 188 : 140, big ? 26 : 12);
     set_cjk(s_cond_lbl, "加载中", &lv_font_montserrat_20);
     if (big) {
         int panel_w = W - 2 * edge;
-        lv_obj_t *card_div = mk_panel(main_panel, 96, 66,
-                                      panel_w - 96 - 14, 1, 0x244566);
+        lv_obj_t *card_div = mk_panel(main_panel, 100, 72,
+                                      panel_w - 100 - 16, 1, 0x244462);
         lv_obj_set_style_radius(card_div, 0, 0);
-        s_hi_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_WARM, 96, 76);
-        set_cjk(s_hi_lbl, "--°", &lv_font_montserrat_20);
-        s_slash_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_DIM, 148, 76);
-        set_cjk(s_slash_lbl, "/", &lv_font_montserrat_20);
-        s_lo_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_COLD, 168, 76);
-        set_cjk(s_lo_lbl, "--°", &lv_font_montserrat_20);
-        s_hum_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_DIM, 0, 76);
-        set_cjk(s_hum_lbl, "湿度 --", &lv_font_montserrat_20);
-        lv_obj_align(s_hum_lbl, LV_ALIGN_TOP_RIGHT, -14, 76);
+        s_hi_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_WARM, 100, 85);
+        lv_label_set_text(s_hi_lbl, "--°");
+        s_slash_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_MUTED, 146, 85);
+        lv_label_set_text(s_slash_lbl, "/");
+        s_lo_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_COLD, 162, 85);
+        lv_label_set_text(s_lo_lbl, "--°");
+        s_hum_lbl = mk_label(main_panel, home_font(&lv_font_montserrat_16), COL_DIM, 0, 87);
+        set_cjk(s_hum_lbl, "湿度 --", &lv_font_montserrat_16);
+        lv_obj_align(s_hum_lbl, LV_ALIGN_TOP_RIGHT, -16, 87);
     } else {
-        /* The reference weather card's right column: the condition, then
-         * one dim meta line "最高 X° 最低 Y° 湿度 Z%" under it. */
         s_hilo_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_DIM,
                               140, 44);
     }
-    int aqi_w = big ? 124 : 76;
+    int aqi_w = big ? 116 : 76;
     s_aqi_chip = mk_panel(main_panel,
-                          big ? (W - 2 * edge) - 14 - aqi_w : 216,
-                          big ? 18 : 10, aqi_w, big ? 34 : 28, 0x3fb950);
-    lv_obj_set_style_radius(s_aqi_chip, big ? 8 : 6, 0);
-    s_aqi_lbl = lv_label_create(s_aqi_chip);
-    lv_obj_set_style_text_color(s_aqi_lbl, lv_color_hex(0xffffff), 0);
-    lv_obj_center(s_aqi_lbl);
+                          big ? (W - 2 * edge) - 16 - aqi_w : 216,
+                          big ? 21 : 10, aqi_w, big ? 34 : 28,
+                          big ? 0x123322 : 0x3fb950);
+    if (big) {
+        lv_obj_set_style_radius(s_aqi_chip, 17, 0);
+        lv_obj_set_style_border_color(s_aqi_chip, lv_color_hex(0x3fb950), 0);
+        lv_obj_set_style_border_width(s_aqi_chip, 1, 0);
+        s_aqi_dot = mk_panel(s_aqi_chip, 14, 13, 8, 8, 0x3fb950);
+        lv_obj_set_style_radius(s_aqi_dot, LV_RADIUS_CIRCLE, 0);
+        s_aqi_lbl = lv_label_create(s_aqi_chip);
+        lv_obj_set_style_text_color(s_aqi_lbl, lv_color_hex(0x3fb950), 0);
+        lv_obj_align(s_aqi_lbl, LV_ALIGN_CENTER, 7, 0);
+    } else {
+        lv_obj_set_style_radius(s_aqi_chip, 6, 0);
+        s_aqi_lbl = lv_label_create(s_aqi_chip);
+        lv_obj_set_style_text_color(s_aqi_lbl, lv_color_hex(0xffffff), 0);
+        lv_obj_center(s_aqi_lbl);
+    }
     lv_obj_add_flag(s_aqi_chip, LV_OBJ_FLAG_HIDDEN);
 
-    /* Forecast row: each card a vertical stack like the reference
-     * weather page -- weekday (white), date (dim), then the high
-     * (warm orange) and the low (cool blue), then the condition. */
-    int fc_gap = big ? 12 : 5;
+    /* Forecast row: weekday / date / crisp 36px icon / high / relative bar / low / cond. */
+    int fc_gap = big ? 10 : 5;
     int fc_x = big ? edge : 8;
     int fc_pw = big ? (W - 2 * edge - (WX_FORECAST_DAYS - 1) * fc_gap) / WX_FORECAST_DAYS : 98;
-    int fc_y = big ? 232 : 158;
-    int fc_h = big ? 212 : 74;
+    int fc_y = big ? 244 : 158;
+    int fc_h = big ? 196 : 74;
     for (int i = 0; i < WX_FORECAST_DAYS; i++) {
         lv_obj_t *p = mk_panel(tile, fc_x + i * (fc_pw + fc_gap), fc_y,
                                fc_pw, fc_h, COL_PANEL2);
-        const lv_font_t *wd_font = big ? &lv_font_montserrat_16
+        if (big) {
+            lv_obj_set_style_radius(p, 14, 0);
+            lv_obj_set_style_border_color(p, lv_color_hex(COL_BORDER2), 0);
+            lv_obj_set_style_border_width(p, 1, 0);
+        }
+        const lv_font_t *wd_font = big ? home_font(&lv_font_montserrat_16)
                                        : &lv_font_montserrat_14;
-        const lv_font_t *dt_font = big ? &lv_font_montserrat_20
-                                       : &lv_font_montserrat_14;
-        const lv_font_t *tp_font = big ? &lv_font_montserrat_20
+        const lv_font_t *dt_font = &lv_font_montserrat_14;
+        const lv_font_t *tp_font = big ? &lv_font_montserrat_16
                                        : &lv_font_montserrat_20;
-        const lv_font_t *cd_font = big ? &lv_font_montserrat_16
+        const lv_font_t *cd_font = big ? home_font(&lv_font_montserrat_16)
                                        : &lv_font_montserrat_14;
-        /* Stacked like the reference: weekday / date / icon / the
-         * warm high over the cool low (the condition only fits on
-         * the small layout). */
         s_day_wd[i] = mk_label(p, wd_font, COL_TEXT, 0, big ? 12 : 6);
         lv_obj_set_width(s_day_wd[i], fc_pw);
         lv_obj_set_style_text_align(s_day_wd[i], LV_TEXT_ALIGN_CENTER, 0);
-        s_day_dt[i] = mk_label(p, dt_font, COL_DIM, 0, big ? 40 : 24);
+        s_day_dt[i] = mk_label(p, dt_font, big ? COL_MUTED : COL_DIM, 0, big ? 35 : 24);
         lv_obj_set_width(s_day_dt[i], fc_pw);
         lv_obj_set_style_text_align(s_day_dt[i], LV_TEXT_ALIGN_CENTER, 0);
-        /* The day's colorful condition icon, centered. */
         s_day_ic[i] = lv_image_create(p);
         lv_obj_remove_flag(s_day_ic[i],
                            LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
         lv_image_set_src(s_day_ic[i], &wx_cloudy);
         if (big) {
-            lv_image_set_scale(s_day_ic[i], 288);   /* ~26 px */
-            lv_obj_set_pos(s_day_ic[i], (fc_pw - 26) / 2, big ? 70 : 42);
+            lv_image_set_pivot(s_day_ic[i], 0, 0);
+            lv_image_set_scale(s_day_ic[i], 256);   /* crisp 1:1 36x36 */
+            lv_obj_set_pos(s_day_ic[i], (fc_pw - 36) / 2, 58);
         } else {
             lv_obj_set_pos(s_day_ic[i], (fc_pw - 18) / 2, 40);
             lv_image_set_scale(s_day_ic[i], 200);   /* ~18 px */
         }
         lv_obj_add_flag(s_day_ic[i], LV_OBJ_FLAG_HIDDEN);
-        s_day_hi[i] = mk_label(p, tp_font, COL_WARM, 0, big ? 122 : 42);
+        s_day_hi[i] = mk_label(p, tp_font, COL_WARM, 0, big ? 102 : 42);
         lv_obj_set_width(s_day_hi[i], fc_pw);
         lv_obj_set_style_text_align(s_day_hi[i], LV_TEXT_ALIGN_CENTER, 0);
-        s_day_lo[i] = mk_label(p, tp_font, COL_COLD, 0, big ? 152 : 58);
+        if (big) {
+            lv_obj_t *bar_bg = mk_panel(p, (fc_pw - 56) / 2, 126, 56, 5, 0x1c344a);
+            lv_obj_set_style_radius(bar_bg, 3, 0);
+            s_day_bar_cold[i] = mk_panel(bar_bg, 0, 0, 28, 5, COL_COLD);
+            lv_obj_set_style_radius(s_day_bar_cold[i], 3, 0);
+            lv_obj_add_flag(s_day_bar_cold[i], LV_OBJ_FLAG_HIDDEN);
+            s_day_bar_warm[i] = mk_panel(bar_bg, 28, 0, 28, 5, COL_WARM);
+            lv_obj_set_style_radius(s_day_bar_warm[i], 3, 0);
+            lv_obj_add_flag(s_day_bar_warm[i], LV_OBJ_FLAG_HIDDEN);
+        }
+        s_day_lo[i] = mk_label(p, tp_font, COL_COLD, 0, big ? 138 : 58);
         lv_obj_set_width(s_day_lo[i], fc_pw);
         lv_obj_set_style_text_align(s_day_lo[i], LV_TEXT_ALIGN_CENTER, 0);
-        s_day_cd[i] = mk_label(p, cd_font, COL_DIM, 0, big ? 184 : 72);
+        s_day_cd[i] = mk_label(p, cd_font, COL_DIM, 0, big ? 166 : 72);
         lv_obj_set_width(s_day_cd[i], fc_pw);
         lv_obj_set_style_text_align(s_day_cd[i], LV_TEXT_ALIGN_CENTER, 0);
-        set_cjk(s_day_wd[i], "--", wd_font);
-        set_cjk(s_day_cd[i], "--", cd_font);
+        lv_label_set_text(s_day_wd[i], "--");
+        lv_label_set_text(s_day_cd[i], "--");
         lv_label_set_text(s_day_hi[i], "--°");
         lv_label_set_text(s_day_lo[i], "--°");
     }
