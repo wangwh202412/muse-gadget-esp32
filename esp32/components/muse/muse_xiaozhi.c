@@ -266,6 +266,8 @@ static lv_obj_t *mk_label(lv_obj_t *parent, const lv_font_t *font,
 
 static bool s_big;
 
+static lv_obj_t *s_stt_card;
+
 static char s_shown_status[64];
 static char s_shown_stt[300];
 static char s_shown_reply[600];
@@ -273,7 +275,7 @@ static char s_shown_hint[64];
 
 static void render(void)
 {
-    const lv_font_t *f_text = s_big ? &lv_font_montserrat_20
+    const lv_font_t *f_text = s_big ? &lv_font_montserrat_16
                                     : &lv_font_montserrat_14;
     uint32_t dot = COL_GREY;
     const char *status = "未连接";
@@ -302,6 +304,13 @@ static void render(void)
     if (strcmp(s_shown_stt, buf)) {
         snprintf(s_shown_stt, sizeof s_shown_stt, "%s", buf);
         set_cjk(s_stt_lbl, buf, f_text);
+        if (s_stt_card) {
+            if (buf[0]) {
+                lv_obj_remove_flag(s_stt_card, LV_OBJ_FLAG_HIDDEN);
+            } else {
+                lv_obj_add_flag(s_stt_card, LV_OBJ_FLAG_HIDDEN);
+            }
+        }
     }
     if (s_state == X_ACTIVATION && s_act_code[0]) {
         snprintf(buf, sizeof buf,
@@ -1370,16 +1379,22 @@ void muse_xiaozhi_build(lv_obj_t *tile)
      * handler lives; this page has no tap controls of its own. */
     lv_obj_remove_flag(content, LV_OBJ_FLAG_CLICKABLE);
 
-    const lv_font_t *f_title = big ? &lv_font_montserrat_28
+    const lv_font_t *f_title = big ? &lv_font_montserrat_16
                                    : &lv_font_montserrat_20;
-    const lv_font_t *f_text = big ? &lv_font_montserrat_20
+    const lv_font_t *f_text = big ? &lv_font_montserrat_16
                                   : &lv_font_montserrat_14;
-    set_cjk(mk_label(content, f_title, COL_TEXT, edge, big ? 14 : 10),
-            "小智", f_title);
+    lv_obj_t *title_lbl = mk_label(content, f_title, COL_TEXT,
+                                   big ? 24 : edge, big ? 20 : 10);
+    set_cjk(title_lbl, "小智", f_title);
+    if (big) {
+        lv_obj_set_style_transform_pivot_x(title_lbl, 0, 0);
+        lv_obj_set_style_transform_pivot_y(title_lbl, 0, 0);
+        lv_obj_set_style_transform_scale(title_lbl, 448, 0); /* 1.75x -> 28px */
+    }
 
     s_dot = lv_obj_create(content);
     lv_obj_remove_style_all(s_dot);
-    lv_obj_set_pos(s_dot, edge, big ? 66 : 46);
+    lv_obj_set_pos(s_dot, big ? 26 : edge, big ? 74 : 46);
     lv_obj_set_size(s_dot, big ? 14 : 10, big ? 14 : 10);
     lv_obj_set_style_bg_color(s_dot, lv_color_hex(COL_GREY), 0);
     lv_obj_set_style_bg_opa(s_dot, LV_OPA_COVER, 0);
@@ -1387,20 +1402,58 @@ void muse_xiaozhi_build(lv_obj_t *tile)
     lv_obj_remove_flag(s_dot, LV_OBJ_FLAG_CLICKABLE |
                        LV_OBJ_FLAG_SCROLLABLE);
     s_status_lbl = mk_label(content, f_text, COL_DIM,
-                            big ? edge + 24 : 28, big ? 56 : 42);
+                            big ? 50 : 28, big ? 66 : 42);
+    if (big) {
+        lv_obj_set_style_transform_pivot_x(s_status_lbl, 0, 0);
+        lv_obj_set_style_transform_pivot_y(s_status_lbl, 0, 0);
+        lv_obj_set_style_transform_scale(s_status_lbl, 384, 0); /* 1.5x -> 24px */
+    }
 
-    s_stt_lbl = mk_label(content, f_text, COL_TEXT, edge,
-                         big ? 100 : 70);
-    lv_obj_set_width(s_stt_lbl, col_w);
-    lv_obj_set_height(s_stt_lbl, big ? 56 : 36);
-    lv_label_set_long_mode(s_stt_lbl, LV_LABEL_LONG_MODE_WRAP);
-    s_reply_lbl = mk_label(content, f_text, COL_TEXT, edge,
-                           big ? 168 : 110);
-    lv_obj_set_width(s_reply_lbl, col_w);
-    lv_obj_set_height(s_reply_lbl, big ? 224 : 80);
-    lv_label_set_long_mode(s_reply_lbl, LV_LABEL_LONG_MODE_WRAP);
-    s_hint_lbl = mk_label(content, f_text, COL_DIM,
-                          edge, big ? 424 : 206);
+    if (big) {
+        s_stt_card = lv_obj_create(content);
+        lv_obj_remove_style_all(s_stt_card);
+        lv_obj_set_pos(s_stt_card, edge, 108);
+        lv_obj_set_size(s_stt_card, col_w, 78);
+        lv_obj_set_style_bg_color(s_stt_card, lv_color_hex(0x14304a), 0);
+        lv_obj_set_style_bg_opa(s_stt_card, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(s_stt_card, 12, 0);
+        lv_obj_remove_flag(s_stt_card, LV_OBJ_FLAG_CLICKABLE |
+                           LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(s_stt_card, LV_OBJ_FLAG_HIDDEN);
+
+        s_stt_lbl = mk_label(s_stt_card, f_text, 0x58a6ff, 16, 10);
+        lv_obj_set_width(s_stt_lbl, (col_w - 32) * 256 / 320);
+        lv_obj_set_height(s_stt_lbl, 58 * 256 / 320);
+        lv_obj_set_style_transform_pivot_x(s_stt_lbl, 0, 0);
+        lv_obj_set_style_transform_pivot_y(s_stt_lbl, 0, 0);
+        lv_obj_set_style_transform_scale(s_stt_lbl, 320, 0); /* 1.25x -> 20px */
+        lv_label_set_long_mode(s_stt_lbl, LV_LABEL_LONG_MODE_WRAP);
+
+        s_reply_lbl = mk_label(content, f_text, COL_TEXT, 24, 200);
+        lv_obj_set_width(s_reply_lbl, (W - 48) * 256 / 368);
+        lv_obj_set_height(s_reply_lbl, 208 * 256 / 368);
+        lv_obj_set_style_transform_pivot_x(s_reply_lbl, 0, 0);
+        lv_obj_set_style_transform_pivot_y(s_reply_lbl, 0, 0);
+        lv_obj_set_style_transform_scale(s_reply_lbl, 368, 0); /* 1.44x -> 23px */
+        lv_label_set_long_mode(s_reply_lbl, LV_LABEL_LONG_MODE_WRAP);
+
+        s_hint_lbl = mk_label(content, f_text, COL_DIM, 24, 420);
+        lv_obj_set_width(s_hint_lbl, (W - 48) * 256 / 304);
+        lv_obj_set_style_transform_pivot_x(s_hint_lbl, 0, 0);
+        lv_obj_set_style_transform_pivot_y(s_hint_lbl, 0, 0);
+        lv_obj_set_style_transform_scale(s_hint_lbl, 304, 0); /* 1.19x -> 19px */
+    } else {
+        s_stt_card = NULL;
+        s_stt_lbl = mk_label(content, f_text, COL_TEXT, edge, 70);
+        lv_obj_set_width(s_stt_lbl, col_w);
+        lv_obj_set_height(s_stt_lbl, 36);
+        lv_label_set_long_mode(s_stt_lbl, LV_LABEL_LONG_MODE_WRAP);
+        s_reply_lbl = mk_label(content, f_text, COL_TEXT, edge, 110);
+        lv_obj_set_width(s_reply_lbl, col_w);
+        lv_obj_set_height(s_reply_lbl, 80);
+        lv_label_set_long_mode(s_reply_lbl, LV_LABEL_LONG_MODE_WRAP);
+        s_hint_lbl = mk_label(content, f_text, COL_DIM, edge, 206);
+    }
 
     s_cmdq = xQueueCreate(4, sizeof(cmd_t));
     s_playq = xQueueCreate(PLAYQ_LEN, sizeof(pkt_t *));
