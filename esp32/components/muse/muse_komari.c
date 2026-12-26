@@ -1089,10 +1089,11 @@ void muse_komari_build(lv_obj_t *tile)
     bool big = W >= 480 && H >= 480;
     s_big = big;
     int edge = big ? 20 : 12;
-    int bars_x = big ? 100 : 58;
-    int bars_w = big ? W - bars_x - 24 : 252;
+    int bars_x = big ? 18 : 58;
+    int bars_w = big ? W - 2 * edge - 36 : 252;
     const lv_font_t *f_small = big ? &lv_font_montserrat_20
                                    : &lv_font_montserrat_14;
+    int hdr_y = big ? 32 : 10;
 
     s_content = lv_obj_create(tile);
     lv_obj_remove_style_all(s_content);
@@ -1101,11 +1102,11 @@ void muse_komari_build(lv_obj_t *tile)
                        LV_OBJ_FLAG_SCROLLABLE);
 
     s_flag_img = lv_image_create(s_content);
-    lv_obj_set_pos(s_flag_img, edge, big ? 18 : 10);
+    lv_obj_set_pos(s_flag_img, edge, big ? hdr_y + 2 : 10);
     lv_obj_remove_flag(s_flag_img, LV_OBJ_FLAG_CLICKABLE);
     s_code_chip = lv_obj_create(s_content);
     lv_obj_remove_style_all(s_code_chip);
-    lv_obj_set_pos(s_code_chip, edge, big ? 18 : 10);
+    lv_obj_set_pos(s_code_chip, edge, big ? hdr_y + 2 : 10);
     lv_obj_set_size(s_code_chip, big ? 40 : 36, big ? 26 : 24);
     lv_obj_set_style_bg_color(s_code_chip, lv_color_hex(COL_PANEL), 0);
     lv_obj_set_style_bg_opa(s_code_chip, LV_OPA_COVER, 0);
@@ -1121,13 +1122,14 @@ void muse_komari_build(lv_obj_t *tile)
 
     s_name_lbl = mk_label(s_content, big ? &lv_font_montserrat_20
                                          : &lv_font_montserrat_16, COL_TEXT,
-                          big ? 68 : 54, big ? 16 : 13);
-    lv_obj_set_width(s_name_lbl, big ? W - 68 - 96 : 252);
-    lv_obj_set_height(s_name_lbl, big ? 28 : 22);
-    lv_label_set_long_mode(s_name_lbl, LV_LABEL_LONG_MODE_CLIP);
+                          big ? 68 : 54, big ? hdr_y : 13);
+    lv_obj_set_width(s_name_lbl, big ? W - 68 - 84 : 252);
+    lv_obj_set_height(s_name_lbl, big ? 30 : 22);
+    lv_label_set_long_mode(s_name_lbl, big ? LV_LABEL_LONG_MODE_DOTS
+                                           : LV_LABEL_LONG_MODE_CLIP);
     s_dot = lv_obj_create(s_content);
     lv_obj_remove_style_all(s_dot);
-    lv_obj_set_pos(s_dot, edge, big ? 64 : 47);
+    lv_obj_set_pos(s_dot, edge + (big ? 2 : 0), big ? 82 : 47);
     lv_obj_set_size(s_dot, big ? 12 : 10, big ? 12 : 10);
     lv_obj_set_style_bg_color(s_dot, lv_color_hex(COL_OFFLINE), 0);
     lv_obj_set_style_bg_opa(s_dot, LV_OPA_COVER, 0);
@@ -1135,38 +1137,75 @@ void muse_komari_build(lv_obj_t *tile)
     lv_obj_remove_flag(s_dot, LV_OBJ_FLAG_CLICKABLE |
                        LV_OBJ_FLAG_SCROLLABLE);
     s_count_lbl = mk_label(s_content, f_small, COL_DIM,
-                           big ? W - edge - 70 : 250, big ? 18 : 22);
-    lv_obj_set_width(s_count_lbl, 70);
+                           big ? W - edge - 64 : 250, big ? hdr_y + 2 : 22);
+    lv_obj_set_width(s_count_lbl, big ? 64 : 70);
     lv_obj_set_style_text_align(s_count_lbl, LV_TEXT_ALIGN_RIGHT, 0);
     s_state_lbl = mk_label(s_content, f_small, COL_DIM,
-                           big ? edge + 22 : 28, big ? 56 : 43);
+                           big ? edge + 24 : 28, big ? 76 : 43);
 
     static const char *const caps[3] = { "CPU", "MEM", "DISK" };
     static const uint32_t bar_cols[3] = { COL_CPU, COL_MEM, COL_DISK };
     for (int i = 0; i < 3; i++) {
-        int y = big ? 100 + i * 84 : 66 + i * 40;
-        lv_obj_t *cap = mk_label(s_content, f_small, COL_DIM, edge, y);
-        lv_label_set_text(cap, caps[i]);
-        s_bars[i] = lv_bar_create(s_content);
-        lv_obj_set_pos(s_bars[i], bars_x, y + (big ? 4 : 2));
-        lv_obj_set_size(s_bars[i], bars_w, big ? 18 : 12);
-        lv_bar_set_range(s_bars[i], 0, 100);
-        lv_obj_set_style_bg_color(s_bars[i], lv_color_hex(COL_PANEL2),
-                                  LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(s_bars[i], LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_radius(s_bars[i], big ? 9 : 6, LV_PART_MAIN);
-        lv_obj_set_style_bg_color(s_bars[i], lv_color_hex(bar_cols[i]),
-                                  LV_PART_INDICATOR);
-        lv_obj_set_style_bg_opa(s_bars[i], LV_OPA_COVER,
-                                LV_PART_INDICATOR);
-        lv_obj_set_style_radius(s_bars[i], big ? 9 : 6, LV_PART_INDICATOR);
-        lv_obj_remove_flag(s_bars[i], LV_OBJ_FLAG_CLICKABLE);
-        s_bar_vals[i] = mk_label(s_content, f_small, COL_DIM, bars_x,
-                                 y + (big ? 32 : 18));
-        lv_obj_set_width(s_bar_vals[i], bars_w);
-        lv_label_set_long_mode(s_bar_vals[i], LV_LABEL_LONG_MODE_CLIP);
+        if (big) {
+            int cy = 118 + i * 86;
+            lv_obj_t *card = lv_obj_create(s_content);
+            lv_obj_remove_style_all(card);
+            lv_obj_set_pos(card, edge, cy);
+            lv_obj_set_size(card, W - 2 * edge, 76);
+            lv_obj_set_style_bg_color(card, lv_color_hex(COL_PANEL), 0);
+            lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(card, 12, 0);
+            lv_obj_remove_flag(card, LV_OBJ_FLAG_CLICKABLE |
+                               LV_OBJ_FLAG_SCROLLABLE);
+
+            lv_obj_t *cap = mk_label(card, f_small, bar_cols[i], 18, 11);
+            lv_label_set_text(cap, caps[i]);
+
+            s_bar_vals[i] = mk_label(card, f_small, COL_TEXT, 0, 11);
+            lv_obj_set_width(s_bar_vals[i], 310);
+            lv_obj_set_style_text_align(s_bar_vals[i], LV_TEXT_ALIGN_RIGHT, 0);
+            lv_obj_align(s_bar_vals[i], LV_ALIGN_TOP_RIGHT, -18, 11);
+            lv_label_set_long_mode(s_bar_vals[i], LV_LABEL_LONG_MODE_CLIP);
+
+            s_bars[i] = lv_bar_create(card);
+            lv_obj_set_pos(s_bars[i], bars_x, 42);
+            lv_obj_set_size(s_bars[i], bars_w, 22);
+            lv_bar_set_range(s_bars[i], 0, 100);
+            lv_obj_set_style_bg_color(s_bars[i], lv_color_hex(0x0c1e2f),
+                                      LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(s_bars[i], LV_OPA_COVER, LV_PART_MAIN);
+            lv_obj_set_style_radius(s_bars[i], 11, LV_PART_MAIN);
+            lv_obj_set_style_bg_color(s_bars[i], lv_color_hex(bar_cols[i]),
+                                      LV_PART_INDICATOR);
+            lv_obj_set_style_bg_opa(s_bars[i], LV_OPA_COVER,
+                                    LV_PART_INDICATOR);
+            lv_obj_set_style_radius(s_bars[i], 11, LV_PART_INDICATOR);
+            lv_obj_remove_flag(s_bars[i], LV_OBJ_FLAG_CLICKABLE);
+        } else {
+            int y = 66 + i * 40;
+            lv_obj_t *cap = mk_label(s_content, f_small, COL_DIM, edge, y);
+            lv_label_set_text(cap, caps[i]);
+            s_bars[i] = lv_bar_create(s_content);
+            lv_obj_set_pos(s_bars[i], bars_x, y + 2);
+            lv_obj_set_size(s_bars[i], bars_w, 12);
+            lv_bar_set_range(s_bars[i], 0, 100);
+            lv_obj_set_style_bg_color(s_bars[i], lv_color_hex(COL_PANEL2),
+                                      LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(s_bars[i], LV_OPA_COVER, LV_PART_MAIN);
+            lv_obj_set_style_radius(s_bars[i], 6, LV_PART_MAIN);
+            lv_obj_set_style_bg_color(s_bars[i], lv_color_hex(bar_cols[i]),
+                                      LV_PART_INDICATOR);
+            lv_obj_set_style_bg_opa(s_bars[i], LV_OPA_COVER,
+                                    LV_PART_INDICATOR);
+            lv_obj_set_style_radius(s_bars[i], 6, LV_PART_INDICATOR);
+            lv_obj_remove_flag(s_bars[i], LV_OBJ_FLAG_CLICKABLE);
+            s_bar_vals[i] = mk_label(s_content, f_small, COL_DIM, bars_x,
+                                     y + 18);
+            lv_obj_set_width(s_bar_vals[i], bars_w);
+            lv_label_set_long_mode(s_bar_vals[i], LV_LABEL_LONG_MODE_CLIP);
+        }
     }
-    int stats_y = big ? 346 : 188;
+    int stats_y = big ? 386 : 188;
     lv_obj_t *up_img = lv_image_create(s_content);
     lv_image_set_src(up_img, &arrow_up);
     lv_obj_set_pos(up_img, edge, big ? stats_y + 4 : 190);
@@ -1175,26 +1214,26 @@ void muse_komari_build(lv_obj_t *tile)
     }
     lv_obj_remove_flag(up_img, LV_OBJ_FLAG_CLICKABLE);
     s_up_lbl = mk_label(s_content, f_small, COL_TEXT,
-                        big ? edge + 24 : 32, stats_y);
-    lv_obj_set_width(s_up_lbl, big ? 100 : 62);
+                        big ? edge + 22 : 32, stats_y);
+    lv_obj_set_width(s_up_lbl, big ? 116 : 62);
     lv_label_set_long_mode(s_up_lbl, LV_LABEL_LONG_MODE_CLIP);
     lv_obj_t *dn_img = lv_image_create(s_content);
     lv_image_set_src(dn_img, &arrow_dn);
-    lv_obj_set_pos(dn_img, big ? edge + 150 : 102, big ? stats_y + 4 : 190);
+    lv_obj_set_pos(dn_img, big ? edge + 148 : 102, big ? stats_y + 4 : 190);
     if (big) {
         lv_image_set_scale(dn_img, 320);
     }
     lv_obj_remove_flag(dn_img, LV_OBJ_FLAG_CLICKABLE);
     s_dn_lbl = mk_label(s_content, f_small, COL_TEXT,
-                        big ? edge + 174 : 122, stats_y);
-    lv_obj_set_width(s_dn_lbl, big ? 110 : 76);
+                        big ? edge + 170 : 122, stats_y);
+    lv_obj_set_width(s_dn_lbl, big ? 120 : 76);
     lv_label_set_long_mode(s_dn_lbl, LV_LABEL_LONG_MODE_CLIP);
     s_load_lbl = mk_label(s_content, f_small, COL_DIM, 0, stats_y);
     lv_obj_align(s_load_lbl, LV_ALIGN_TOP_RIGHT, -edge, stats_y);
-    s_exp_lbl = mk_label(s_content, f_small, COL_DIM, edge,
-                         big ? 400 : 212);
+    s_exp_lbl = mk_label(s_content, f_small, COL_DIM, big ? edge + 2 : edge,
+                         big ? 426 : 212);
     if (big) {
-        lv_obj_set_width(s_exp_lbl, W - 2 * edge);
+        lv_obj_set_width(s_exp_lbl, W - 2 * edge - 4);
         lv_label_set_long_mode(s_exp_lbl, LV_LABEL_LONG_MODE_CLIP);
     }
 
