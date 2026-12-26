@@ -54,6 +54,7 @@
 #include "muse_settings.h"
 #include "muse_state.h"
 #include "muse_status_icons.h"
+#include "muse_batt_icons.h"
 #include "muse_voice.h"
 #include "muse_wifi.h"
 #include "muse_wx_icons.h"
@@ -64,7 +65,9 @@ bool lichuang_sd_mounted(void);
 
 static const char *TAG = "muse_home";
 
-/* The reference look: deep blue panels on near-black, white text. */
+/* The reference look: deep blue panels on near-black, white text.
+ * Plain hex numbers: mk_label/mk_panel take uint32_t; style calls
+ * wrap them with lv_color_hex(). */
 #define COL_BG      0x0a141f
 #define COL_PANEL   0x14304a
 #define COL_PANEL2  0x102539
@@ -78,7 +81,7 @@ static const char *TAG = "muse_home";
 
 #define WX_FORECAST_DAYS 5
 #define WX_DAYS (WX_FORECAST_DAYS + 1)   /* days[0] is today */
-#define STAT_N 7   /* status icons left of the clock */
+#define STAT_N 6   /* status icons left of the clock; battery is drawn */
 #define STAT_ICON_PX 20   /* SZPI status-bar icon size */
 
 /* Current-condition weather icon (36x36, muse_wx_icons.h, pre-blended
@@ -112,6 +115,9 @@ static lv_obj_t *s_temp_lbl;
 static lv_obj_t *s_wx_icon;    /* colorful condition icon, main panel */
 static lv_obj_t *s_cond_lbl;
 static lv_obj_t *s_hilo_lbl;
+static lv_obj_t *s_hi_lbl;
+static lv_obj_t *s_slash_lbl;
+static lv_obj_t *s_lo_lbl;
 static lv_obj_t *s_hum_lbl;
 static lv_obj_t *s_aqi_chip;
 static lv_obj_t *s_aqi_lbl;
@@ -150,37 +156,38 @@ static lv_obj_t *mk_label(lv_obj_t *parent, const lv_font_t *font,
  * mount state (CONFIG_MUSE_LICHUANG_SD): lit while a card is mounted,
  * faint otherwise. Battery (muse_state_power): lit with percent and
  * charge state, faint when the PMU reads no battery (pct < 0). */
-static lv_obj_t *s_stat[STAT_N];   /* [0] wifi [1] ble [2] speaker [3] mic [4] camera [5] sd [6] battery */
+static lv_obj_t *s_stat[STAT_N];   /* [0] wifi [1] ble [2] speaker [3] mic [4] camera [5] sd */
+static lv_obj_t *s_batt_box, *s_batt_frame, *s_batt_fill, *s_batt_cap;
+static lv_obj_t *s_batt_pct, *s_batt_bolt;
 static bool s_big;                  /* the 480x480 layout (2.16) */
 
-/* Right-align the icon row against the clock, squeezing the pitch if
- * the city name runs long. SZPI's status bar (28 px, everything
- * vertically centered) is the reference: the row, the city and the
- * clock share one centerline -- the clock's, since it is the tallest
- * element. Label geometry reads as 0 until LVGL's first refresh, so
- * this runs again from the 1 s tick and fixes itself once sizes are
- * real (build-time call alone placed the row off-screen, -104). */
+/* Layout the slim top status bar and the city/date/clock header row.
+ * Row 1 (status bar): 6 native-20px icons on the left; battery group
+ * (bolt + frame + percent) on the right.
+ * Row 2 (header): city + date on the left, big clock on the right.
+ * Label geometry reads as 0 until LVGL's first refresh, so this runs
+ * again from the 1 s tick and fixes itself once sizes are real. */
 static void layout_status_icons(void)
 {
     if (!s_stat[0] || !s_time_lbl || !s_city_lbl) return;
-    int pitch = s_big ? 28 : 22;
-    int end = lv_obj_get_x(s_time_lbl) - (s_big ? 14 : 8);
-    int start = end - STAT_N * pitch;
-    int city_end = lv_obj_get_x(s_city_lbl) + lv_obj_get_width(s_city_lbl) + 6;
-    if (start < city_end) {
-        pitch = (end - city_end) / STAT_N;
-        if (pitch < STAT_ICON_PX) pitch = STAT_ICON_PX;
-        start = end - STAT_N * pitch;
-    }
-    int clock_h = lv_obj_get_height(s_time_lbl);
-    int cy = (clock_h > 0) ? lv_obj_get_y(s_time_lbl) + clock_h / 2 : 22;
-    int icon_y = cy - STAT_ICON_PX / 2;
+    int bar_x = s_big ? 44 : 12;
+    int pitch = s_big ? 24 : 22;
+    int icon_y = s_big ? 12 : 4;
     for (int i = 0; i < STAT_N; i++) {
-        lv_obj_set_pos(s_stat[i], start + i * pitch, icon_y);
+        lv_obj_set_pos(s_stat[i], bar_x + i * pitch, icon_y);
     }
-    int city_h = lv_obj_get_height(s_city_lbl);
-    if (city_h > 0) {
-        lv_obj_set_y(s_city_lbl, cy - city_h / 2);
+    if (s_date_lbl) {
+        int city_w = lv_obj_get_width(s_city_lbl);
+        int city_h = lv_obj_get_height(s_city_lbl);
+        int date_h = lv_obj_get_height(s_date_lbl);
+        int cx = lv_obj_get_x(s_city_lbl);
+        int cy = lv_obj_get_y(s_city_lbl);
+        if (city_w > 0) {
+            lv_obj_set_x(s_date_lbl, cx + city_w + (s_big ? 12 : 8));
+        }
+        if (city_h > 0 && date_h > 0) {
+            lv_obj_set_y(s_date_lbl, cy + (city_h - date_h) / 2 + 1);
+        }
     }
 }
 
@@ -203,11 +210,32 @@ static void update_status_icons(void)
     lv_image_set_src(s_stat[5], lichuang_sd_mounted() ? &stat_sd_lit
                                                       : &stat_sd_faint);
 #endif
-    /* [6] Battery: lit on battery or charging, faint when the PMU
-     * reads no battery (pct < 0, e.g. USB only). */
+    if (!s_batt_box) return;
     muse_power_t pw = muse_state_power();
-    bool batt = pw.battery_pct >= 0;
-    lv_image_set_src(s_stat[6], batt ? &stat_battery_lit : &stat_battery_faint);
+    int pct = pw.battery_pct;
+    if (pct > 100) pct = 100;
+    bool batt = pct >= 0;
+    /* Fill width tracks the percentage; empty hides the fill. */
+    int fw = batt ? (s_big ? 20 : 16) * pct / 100 : 0;
+    if (batt && pct > 0 && fw < 2) fw = 2;
+    lv_obj_set_size(s_batt_fill, fw, s_big ? 8 : 6);
+    lv_obj_align(s_batt_fill, LV_ALIGN_LEFT_MID, 1, 0);
+    lv_color_t fill_col = (pw.charging || pw.charge_done) ? lv_color_hex(0x3fb950)
+                        : (batt && pct <= 20)             ? lv_color_hex(0xf85149)
+                                                          : lv_color_hex(COL_TEXT);
+    lv_obj_set_style_bg_color(s_batt_fill, fill_col, 0);
+    char buf[12];
+    if (batt) {
+        snprintf(buf, sizeof buf, "%d%%", pct);
+    } else {
+        snprintf(buf, sizeof buf, "--");
+    }
+    lv_label_set_text(s_batt_pct, buf);
+    if (pw.charging) {
+        lv_obj_remove_flag(s_batt_bolt, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(s_batt_bolt, LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 /* Montserrat has no CJK glyphs, so a plain label font draws Chinese as
@@ -505,11 +533,35 @@ static void update_weather(void)
     snprintf(buf, sizeof buf, "%d°", cur_t);
     lv_label_set_text(s_temp_lbl, buf);
     set_cjk(s_cond_lbl, wmo_text(w.cur_code), &lv_font_montserrat_20);
+    if (s_big) {
+        lv_point_t sz;
+        lv_text_get_size(&sz, buf, lv_obj_get_style_text_font(s_temp_lbl, 0),
+                         0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_obj_set_x(s_cond_lbl, 96 + sz.x + 14);
+    }
     lv_image_set_src(s_wx_icon, wx_icon_for_code(w.cur_code));
     lv_obj_remove_flag(s_wx_icon, LV_OBJ_FLAG_HIDDEN);
-    snprintf(buf, sizeof buf, "最高 %d° 最低 %d° 湿度 %s",
-             hi_t, lo_t, hum_buf);
-    set_cjk(s_hilo_lbl, buf, &lv_font_montserrat_20);
+    if (s_big) {
+        char hi_buf[16], lo_buf[16];
+        snprintf(hi_buf, sizeof hi_buf, "%d°", hi_t);
+        snprintf(lo_buf, sizeof lo_buf, "%d°", lo_t);
+        set_cjk(s_hi_lbl, hi_buf, &lv_font_montserrat_20);
+        set_cjk(s_slash_lbl, "/", &lv_font_montserrat_20);
+        set_cjk(s_lo_lbl, lo_buf, &lv_font_montserrat_20);
+        snprintf(buf, sizeof buf, "湿度 %s", hum_buf);
+        set_cjk(s_hum_lbl, buf, &lv_font_montserrat_20);
+        const lv_font_t *hf = home_font(&lv_font_montserrat_20);
+        lv_point_t sz_hi, sz_sl;
+        lv_text_get_size(&sz_hi, hi_buf, hf, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_text_get_size(&sz_sl, "/", hf, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_obj_set_x(s_slash_lbl, 96 + sz_hi.x + 8);
+        lv_obj_set_x(s_lo_lbl, 96 + sz_hi.x + 8 + sz_sl.x + 8);
+        lv_obj_align(s_hum_lbl, LV_ALIGN_TOP_RIGHT, -14, 76);
+    } else {
+        snprintf(buf, sizeof buf, "最高 %d° 最低 %d° 湿度 %s",
+                 hi_t, lo_t, hum_buf);
+        set_cjk(s_hilo_lbl, buf, &lv_font_montserrat_20);
+    }
     if (w.aqi_valid) {
         uint32_t color;
         const char *band = aqi_band(w.aqi, &color);
@@ -781,20 +833,22 @@ void muse_wx_home_build(lv_obj_t *tile)
     s_big = big;
     int edge = big ? 20 : 12;
 
-    /* Top bar: city and date on the left, the clock on the right. */
+    /* Header row (below slim status bar): city + date on the left,
+     * big clock on the right. */
     s_city_lbl = mk_label(tile, &lv_font_montserrat_20, COL_TEXT, edge,
-                          big ? 14 : 11);
+                          big ? 38 : 26);
     set_cjk(s_city_lbl, CITIES[s_city_idx].zh, &lv_font_montserrat_20);
-    s_date_lbl = mk_label(tile, &lv_font_montserrat_14, COL_DIM, edge,
-                          big ? 52 : 38);
+    s_date_lbl = mk_label(tile, &lv_font_montserrat_14, COL_DIM,
+                          edge + (big ? 58 : 44), big ? 42 : 28);
     set_cjk(s_date_lbl, "等待对时",
             big ? &lv_font_montserrat_20 : &lv_font_montserrat_14);
     s_time_lbl = mk_label(tile, &lv_font_montserrat_28, COL_TEXT, 0,
-                          big ? 8 : 8);
+                          big ? 36 : 24);
     lv_label_set_text(s_time_lbl, "--:--");
-    lv_obj_align(s_time_lbl, LV_ALIGN_TOP_RIGHT, -edge, big ? 12 : 8);
+    lv_obj_align(s_time_lbl, LV_ALIGN_TOP_RIGHT, -edge, big ? 36 : 24);
 
-    /* Status icons, left of the clock. */
+    /* Slim status bar: 6 native-20px icons on the left; battery group
+     * (bolt + drawn cell + percent) on the right. */
     for (int i = 0; i < STAT_N; i++) {
         s_stat[i] = lv_image_create(tile);
         lv_obj_remove_flag(s_stat[i],
@@ -806,12 +860,47 @@ void muse_wx_home_build(lv_obj_t *tile)
     lv_image_set_src(s_stat[3], &stat_mic_faint);
     lv_image_set_src(s_stat[4], &stat_cam_faint);
     lv_image_set_src(s_stat[5], &stat_sd_faint);
-    lv_image_set_src(s_stat[6], &stat_battery_faint);
-    if (big) {
-        for (int i = 0; i < STAT_N; i++) {
-            lv_image_set_scale(s_stat[i], 320);
-        }
-    }
+    int box_w = big ? 92 : 84;
+    int box_h = big ? 20 : 18;
+    int pct_w = big ? 36 : 32;
+    int fw_w = big ? 26 : 22;
+    int fw_h = big ? 14 : 12;
+    s_batt_box = lv_obj_create(tile);
+    lv_obj_remove_style_all(s_batt_box);
+    lv_obj_set_size(s_batt_box, box_w, box_h);
+    lv_obj_align(s_batt_box, LV_ALIGN_TOP_RIGHT, -(big ? 44 : edge), big ? 12 : 4);
+    s_batt_bolt = lv_image_create(s_batt_box);
+    lv_obj_remove_flag(s_batt_bolt,
+                       LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_image_set_src(s_batt_bolt, &batt_bolt);
+    lv_obj_set_pos(s_batt_bolt, 0, 0);
+    lv_obj_add_flag(s_batt_bolt, LV_OBJ_FLAG_HIDDEN);
+    s_batt_frame = lv_obj_create(s_batt_box);
+    lv_obj_remove_style_all(s_batt_frame);
+    lv_obj_set_size(s_batt_frame, fw_w, fw_h);
+    lv_obj_set_style_border_color(s_batt_frame, lv_color_hex(COL_DIM), 0);
+    lv_obj_set_style_border_width(s_batt_frame, 2, 0);
+    lv_obj_set_style_radius(s_batt_frame, 3, 0);
+    lv_obj_align(s_batt_frame, LV_ALIGN_LEFT_MID, box_w - pct_w - 6 - fw_w, 0);
+    s_batt_cap = lv_obj_create(s_batt_box);
+    lv_obj_remove_style_all(s_batt_cap);
+    lv_obj_set_size(s_batt_cap, 2, big ? 6 : 5);
+    lv_obj_set_style_bg_color(s_batt_cap, lv_color_hex(COL_DIM), 0);
+    lv_obj_set_style_bg_opa(s_batt_cap, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(s_batt_cap, 1, 0);
+    lv_obj_align(s_batt_cap, LV_ALIGN_LEFT_MID, box_w - pct_w - 6, 0);
+    s_batt_fill = lv_obj_create(s_batt_frame);
+    lv_obj_remove_style_all(s_batt_fill);
+    lv_obj_set_style_bg_color(s_batt_fill, lv_color_hex(COL_TEXT), 0);
+    lv_obj_set_style_bg_opa(s_batt_fill, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(s_batt_fill, 1, 0);
+    s_batt_pct = lv_label_create(s_batt_box);
+    lv_obj_set_style_text_font(s_batt_pct, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(s_batt_pct, lv_color_hex(COL_TEXT), 0);
+    lv_obj_set_width(s_batt_pct, pct_w);
+    lv_obj_set_style_text_align(s_batt_pct, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(s_batt_pct, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_label_set_text(s_batt_pct, "--");
     layout_status_icons();
     update_status_icons();
 
@@ -832,7 +921,7 @@ void muse_wx_home_build(lv_obj_t *tile)
                        LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     /* Left column: icon above the big temperature; the condition and
      * meta line keep to the right so nothing overlaps. */
-    lv_obj_set_pos(s_wx_icon, big ? 14 : 12, big ? 24 : 8);
+    lv_obj_set_pos(s_wx_icon, big ? 12 : 12, big ? 24 : 8);
     lv_image_set_src(s_wx_icon, &wx_cloudy);
     if (big) {
         lv_image_set_scale(s_wx_icon, 512);   /* 36 -> 72 px, 2x */
@@ -848,19 +937,35 @@ void muse_wx_home_build(lv_obj_t *tile)
         s_temp_font.fallback = &lv_font_montserrat_28;
     }
     s_temp_lbl = mk_label(main_panel, &s_temp_font,
-                          COL_ACCENT, big ? 104 : 56, big ? 30 : 10);
+                          COL_ACCENT, big ? 96 : 56, big ? 12 : 10);
     lv_label_set_text(s_temp_lbl, "--°");
     s_cond_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_TEXT,
-                          big ? 208 : 140, big ? 14 : 12);
+                          big ? 184 : 140, big ? 21 : 12);
     set_cjk(s_cond_lbl, "加载中", &lv_font_montserrat_20);
-    /* The reference weather card's right column: the condition, then
-     * one dim meta line "最高 X° 最低 Y° 湿度 Z%" under it. */
-    s_hilo_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_DIM,
-                          big ? 88 : 140, big ? 72 : 44);
-    int aqi_w = big ? 128 : 76;
+    if (big) {
+        int panel_w = W - 2 * edge;
+        lv_obj_t *card_div = mk_panel(main_panel, 96, 66,
+                                      panel_w - 96 - 14, 1, 0x244566);
+        lv_obj_set_style_radius(card_div, 0, 0);
+        s_hi_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_WARM, 96, 76);
+        set_cjk(s_hi_lbl, "--°", &lv_font_montserrat_20);
+        s_slash_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_DIM, 148, 76);
+        set_cjk(s_slash_lbl, "/", &lv_font_montserrat_20);
+        s_lo_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_COLD, 168, 76);
+        set_cjk(s_lo_lbl, "--°", &lv_font_montserrat_20);
+        s_hum_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_DIM, 0, 76);
+        set_cjk(s_hum_lbl, "湿度 --", &lv_font_montserrat_20);
+        lv_obj_align(s_hum_lbl, LV_ALIGN_TOP_RIGHT, -14, 76);
+    } else {
+        /* The reference weather card's right column: the condition, then
+         * one dim meta line "最高 X° 最低 Y° 湿度 Z%" under it. */
+        s_hilo_lbl = mk_label(main_panel, &lv_font_montserrat_20, COL_DIM,
+                              140, 44);
+    }
+    int aqi_w = big ? 124 : 76;
     s_aqi_chip = mk_panel(main_panel,
-                          big ? (W - 2 * edge) - 12 - aqi_w : 216,
-                          big ? 8 : 10, aqi_w, big ? 32 : 28, 0x3fb950);
+                          big ? (W - 2 * edge) - 14 - aqi_w : 216,
+                          big ? 18 : 10, aqi_w, big ? 34 : 28, 0x3fb950);
     lv_obj_set_style_radius(s_aqi_chip, big ? 8 : 6, 0);
     s_aqi_lbl = lv_label_create(s_aqi_chip);
     lv_obj_set_style_text_color(s_aqi_lbl, lv_color_hex(0xffffff), 0);
@@ -872,7 +977,7 @@ void muse_wx_home_build(lv_obj_t *tile)
      * (warm orange) and the low (cool blue), then the condition. */
     int fc_gap = big ? 12 : 5;
     int fc_x = big ? edge : 8;
-    int fc_pw = big ? (W - 2 * edge - 2 * fc_gap) / WX_FORECAST_DAYS : 98;
+    int fc_pw = big ? (W - 2 * edge - (WX_FORECAST_DAYS - 1) * fc_gap) / WX_FORECAST_DAYS : 98;
     int fc_y = big ? 232 : 158;
     int fc_h = big ? 212 : 74;
     for (int i = 0; i < WX_FORECAST_DAYS; i++) {
