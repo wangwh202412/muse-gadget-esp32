@@ -368,6 +368,16 @@ static const char *const CHARGED_NAMES[] = { "Always", "Never" };
 static lv_obj_t *s_chg_checks[2], *s_chg_rows[2];
 static int s_chg_shown = -1;
 /* Rotation, where the board can turn its screen (muse_board_t.set_rotation). */
+#if CONFIG_MUSE_BOARD_WAVESHARE_S3_216
+extern bool muse_autorot_enabled(void);
+extern void muse_autorot_set(bool on);
+static void on_autorot_sw(lv_event_t *e)
+{
+    lv_obj_t *sw = lv_event_get_target(e);
+    muse_autorot_set(lv_obj_has_state(sw, LV_STATE_CHECKED));
+}
+#endif
+
 static const char *const ROTATION_NAMES[] = { "Upright", "90\xc2\xb0 clockwise", "Upside down", "90\xc2\xb0 counterclockwise" };
 static lv_obj_t *s_rot_checks[4], *s_rot_popup, *s_rot_btn_lbl;
 static int s_rot_pending;
@@ -4199,6 +4209,9 @@ static void build_home(lv_obj_t *tile)
     s_home_face = icon_row(list, MUSE_ICON_DISPLAY, "Watch face", NULL, on_nav, (void *)&FACE);
     lv_obj_set_flag(s_home_face, LV_OBJ_FLAG_HIDDEN, !muse_link_face_available());
     icon_row(list, MUSE_ICON_DISPLAY, "Display", &s_home_sleep, on_nav, (void *)&SLEEP);
+#if CONFIG_MUSE_BOARD_WAVESHARE_S3_216
+    switch_row(list, "Auto rotate", muse_autorot_enabled(), on_autorot_sw);
+#endif
 #if CONFIG_MUSE_UI_THEME
     row(list, LV_SYMBOL_IMAGE, "Appearance", &s_home_appearance, on_nav, (void *)&APPEARANCE);
 #endif

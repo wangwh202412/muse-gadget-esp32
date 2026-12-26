@@ -31,9 +31,11 @@
 #include "driver/gpio.h"
 #include "esp_check.h"
 #include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
 #include "esp_log.h"
 #include "esp_lv_adapter.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "muse_board.h"
 #include "muse_lcd_bands.h"
@@ -41,6 +43,8 @@
 #include "muse_mem.h"
 #include "muse_pmu.h"
 #include "muse_lvgl_hold.h"
+#include "nvs.h"
+#include "qmi8658_motion.h"
 
 static const char *TAG = "board";
 
@@ -51,8 +55,163 @@ static const char *TAG = "board";
 #define PMU_KEY_EVERY 2      /* poll the PMU over I2C every 20 ms */
 
 static esp_lcd_panel_io_handle_t s_io;
+static esp_lcd_panel_handle_t s_panel;
 static esp_lcd_touch_handle_t s_tp;
 static muse_gpio_button_t s_key, s_boot;
+static volatile bool s_autorot_on;
+static volatile bool s_autorot_task_running;
+static int s_cur_rot;
+
+typedef struct {
+    bool swap, mx, my;
+} rot_flags_t;
+
+/* 480x480 CO5300 clockwise device rotations from true boot 0° (MADCTL=0xA0,
+ * per esp32_s3_touch_amoled_2_16.c lcd_init_cmds[] and board_m5stack_stopwatch.c
+ * cycle 0x00 -> 0xA0 -> 0xC0 -> 0x60). */
+static const rot_flags_t PANEL_ROT[4] = {
+    { true,  false, true  },   /* q=0: 0 deg   (0xA0, buttons top)    */
+    { false, true,  true  },   /* q=1: 90 CW   (0xC0, buttons right)  */
+    { true,  true,  false },   /* q=2: 180 deg (0x60, buttons bottom) */
+    { false, false, false },   /* q=3: 270 CW  (0x00, buttons left)   */
+};
+
+/* Wrap muse_lcd_touch_read() and rotate the known-good 0° coordinates directly.
+ * Keeps s_tp permanently at stock (swap_xy=1, mirror_y=1) so 0° never drifts. */
+static esp_err_t ws_touch_read(esp_lcd_touch_handle_t tp, esp_lcd_touch_point_data_t *points,
+                               uint8_t *count, uint8_t max_count, void *ctx)
+{
+    esp_err_t err = muse_lcd_touch_read(tp, points, count, max_count, ctx);
+    int q = s_cur_rot;
+    if (err != ESP_OK || !count || *count == 0 || q == 0) {
+        return err;
+    }
+    const int max_c = BSP_LCD_H_RES - 1;
+    for (uint8_t i = 0; i < *count; i++) {
+        int x0 = points[i].x;
+        int y0 = points[i].y;
+        int x = x0, y = y0;
+        switch (q) {
+        case 1: /* 90° CW */
+            x = max_c - y0;
+            y = x0;
+            break;
+        case 2: /* 180° */
+            x = max_c - x0;
+            y = max_c - y0;
+            break;
+        case 3: /* 270° CW */
+            x = y0;
+            y = max_c - x0;
+            break;
+        default:
+            break;
+        }
+        if (x < 0) x = 0;
+        if (x > max_c) x = max_c;
+        if (y < 0) y = 0;
+        if (y > max_c) y = max_c;
+        points[i].x = (uint16_t)x;
+        points[i].y = (uint16_t)y;
+    }
+    return err;
+}
+
+static void send_ws_rotation(void *arg)
+{
+    int q = *(int *)arg;
+    if (!s_panel || q < 0 || q > 3) return;
+    (void)esp_lcd_panel_swap_xy(s_panel, PANEL_ROT[q].swap);
+    (void)esp_lcd_panel_mirror(s_panel, PANEL_ROT[q].mx, PANEL_ROT[q].my);
+}
+
+static void apply_ws_rotation(int q)
+{
+    if (q < 0 || q > 3 || !s_panel || !s_tp) return;
+    if (q == s_cur_rot) return;
+    muse_lcd_bands_run(send_ws_rotation, &q);
+    s_cur_rot = q;
+    if (esp_lv_adapter_lock(100) == ESP_OK) {
+        lv_obj_invalidate(lv_screen_active());
+        esp_lv_adapter_unlock();
+    }
+    ESP_LOGI(TAG, "auto-rotate -> %d deg", q * 90);
+}
+
+static void ws_autorot_task(void *arg)
+{
+    (void)arg;
+    if (muse_qmi8658_enable(bsp_i2c_get_handle(), true) != ESP_OK) {
+        ESP_LOGW(TAG, "QMI8658 unavailable: auto-rotate stopped");
+        s_autorot_task_running = false;
+        vTaskDelete(NULL);
+        return;
+    }
+    int pending = -1, streak = 0;
+    while (s_autorot_on) {
+        muse_motion_sample_t s = {0};
+        if (muse_qmi8658_read(&s) == ESP_OK) {
+            int ax = s.x < 0 ? -s.x : s.x;
+            int ay = s.y < 0 ? -s.y : s.y;
+            int q = -1;
+            if (ay > 650 && ay > ax * 2) {
+                q = (s.y > 0) ? 0 : 2;
+            } else if (ax > 650 && ax > ay * 2) {
+                q = (s.x < 0) ? 1 : 3;
+            }
+            if (q >= 0 && q != s_cur_rot) {
+                if (q == pending) {
+                    if (++streak >= 3) {
+                        apply_ws_rotation(q);
+                        streak = 0;
+                        pending = -1;
+                    }
+                } else {
+                    pending = q;
+                    streak = 1;
+                }
+            } else {
+                pending = -1;
+                streak = 0;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(250));
+    }
+    (void)muse_qmi8658_enable(bsp_i2c_get_handle(), false);
+    s_autorot_task_running = false;
+    vTaskDelete(NULL);
+}
+
+static void start_autorot_task_if_needed(void)
+{
+    if (!s_autorot_on || s_autorot_task_running || !s_panel || !s_tp) return;
+    s_autorot_task_running = true;
+    if (xTaskCreateWithCaps(ws_autorot_task, "ws_autorot", 4096, NULL, 3, NULL,
+                            MALLOC_CAP_SPIRAM) != pdPASS) {
+        s_autorot_task_running = false;
+    }
+}
+
+bool muse_autorot_enabled(void)
+{
+    return s_autorot_on;
+}
+
+void muse_autorot_set(bool on)
+{
+    s_autorot_on = on;
+    nvs_handle_t h;
+    if (nvs_open("muserot", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "on", on ? 1 : 0);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    if (on) {
+        start_autorot_task_if_needed();
+    } else {
+        apply_ws_rotation(0);
+    }
+}
 
 static esp_err_t init(void)
 {
@@ -114,6 +273,7 @@ static lv_display_t *display_start(lv_indev_t **touch)
     if (bsp_display_new(&panel_cfg, &panel, &s_io) != ESP_OK) {
         return NULL;
     }
+    s_panel = panel;
 
     const esp_lv_adapter_display_config_t disp_cfg = {
         .panel = panel,
@@ -141,10 +301,21 @@ static lv_display_t *display_start(lv_indev_t **touch)
     }
 
     esp_lv_adapter_touch_config_t tp_cfg = ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(disp, s_tp);
-    tp_cfg.callbacks.custom_touch_read = muse_lcd_touch_read;   /* a failed read is no lift */
+    tp_cfg.callbacks.custom_touch_read = ws_touch_read;   /* rotate known-good 0° points */
     *touch = esp_lv_adapter_register_touch(&tp_cfg);
     if (!*touch || esp_lv_adapter_start() != ESP_OK) {
         return NULL;
+    }
+    uint8_t saved = 0;
+    nvs_handle_t rh;
+    if (nvs_open("muserot", NVS_READONLY, &rh) == ESP_OK) {
+        (void)nvs_get_u8(rh, "on", &saved);
+        nvs_close(rh);
+    }
+    s_cur_rot = 0;
+    s_autorot_on = (saved != 0);
+    if (s_autorot_on) {
+        start_autorot_task_if_needed();
     }
     return disp;
 }
