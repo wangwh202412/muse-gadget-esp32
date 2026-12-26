@@ -194,10 +194,21 @@ static void scale_geometry(void)
         }
     }
     int m = pr(14 * k) > 6 ? pr(14 * k) : 6;
+    if (!muse_board->round && w >= 400 && m < 20) {
+        m = 20;
+    }
     double a = muse_home_safe_half(s_list_top, m), b = muse_home_safe_half(s_list_top + s_row_h, m);
     int chord = (int)(2 * (a < b ? a : b));
     int list_w = pr(LIST_W_REF * k);
-    s_list_w = chord < list_w ? chord : list_w;
+    if (!muse_board->round && w >= 400) {
+        /* Square/rectangular panels don't need the round watch's 330px chord cap. */
+        s_list_w = chord;
+        if (s_list_w > list_w) {
+            s_value_w += (s_list_w - list_w) / 2;
+        }
+    } else {
+        s_list_w = chord < list_w ? chord : list_w;
+    }
     /* The generated fonts have text only: the symbols in titles, rows and
      * values (back arrow, check marks, Wi-Fi, refresh, charge) come from
      * LVGL's built-in Montserrat, which carries them. */
