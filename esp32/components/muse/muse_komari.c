@@ -37,6 +37,7 @@
 #include <time.h>
 
 #include "cJSON.h"
+#include "esp_attr.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
@@ -87,14 +88,14 @@ typedef struct {
     bool online;
 } knode_t;
 
-static knode_t s_nodes[MAX_NODES];      /* fetch task -> UI */
+EXT_RAM_BSS_ATTR static knode_t s_nodes[MAX_NODES];      /* fetch task -> UI */
 static int s_count;
 static SemaphoreHandle_t s_lock;
 static volatile bool s_dirty;
 static int64_t s_nodes_at;              /* when /api/nodes last ran */
 static int64_t s_last_ok;               /* last full status round */
 
-static char s_url[URL_MAX];
+EXT_RAM_BSS_ATTR static char s_url[URL_MAX];
 static int s_rotate_s = 10;
 static bool s_cfg_loaded;
 static volatile bool s_refetch;         /* URL changed: fetch now */
