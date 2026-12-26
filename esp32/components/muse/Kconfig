@@ -1352,4 +1352,15 @@ endif
           a 256 KB PSRAM ring buffer, real-time 20-band tricolor VU
           meter, and optional TF card custom playlists.
 
+    config MUSE_AQUARIUM_PAGE
+        bool "Cyber Aquarium page (holocubic pixel tank)"
+        depends on MUSE_HOME_PAGE
+        default n
+        help
+          Adds a tile after the Komari page running a 480x480 LVGL 9
+          2x-scaled port of 6xdax/holocubic-cyber-aquarium (GPL-3.0)
+          with 13 pixel fish species, full ecology cycle, reef and
+          swaying corals, 3 benthic critters, tap/shake feeding,
+          touch fish picker, and NVS state persistence.
+
 endmenu

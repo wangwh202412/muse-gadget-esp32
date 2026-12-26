@@ -60,6 +60,10 @@ CONFIG_MUSE_XIAOZHI_PAGE=y
 # + optional /sdcard/radio.txt or /sdcard/radio.m3u custom stations.
 CONFIG_MUSE_RADIO_PAGE=y
 
+# Cyber Aquarium page (placed after Komari): 480x480 LVGL 9 port of
+# 6xdax/holocubic-cyber-aquarium (GPL-3.0), 0 extra tasks, NVS persistence.
+CONFIG_MUSE_AQUARIUM_PAGE=y
+
 # The Waveshare schematic lists a TF slot on SPI (CMD 1, CLK 2, D0 3,
 # CS 41); use the TF UI, HTTP server, MP3 playback and image preview there.
 # The slot is independent of the optional Lichuang camera hardware.

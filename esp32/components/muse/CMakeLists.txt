@@ -118,6 +118,11 @@ if(CONFIG_MUSE_ENABLED)
         if(CONFIG_MUSE_RADIO_PAGE)
             list(APPEND srcs "muse_radio.c")
         endif()
+        if(CONFIG_MUSE_AQUARIUM_PAGE)
+            list(APPEND srcs "muse_aquarium.cpp"
+                             "aquarium/aquarium_model.cpp"
+                             "aquarium/aquarium_bottom_draw.cpp")
+        endif()
         if(CONFIG_MUSE_GADGET_BLE_AUDIO)
             list(APPEND srcs "muse_passcode_ui.c")
         endif()

@@ -60,6 +60,8 @@ static esp_lcd_touch_handle_t s_tp;
 static muse_gpio_button_t s_key, s_boot;
 static volatile bool s_autorot_on;
 static volatile bool s_autorot_task_running;
+static volatile bool s_aq_motion_on;
+static SemaphoreHandle_t s_qmi_lock;
 static int s_cur_rot;
 
 typedef struct {
@@ -138,10 +140,57 @@ static void apply_ws_rotation(int q)
     ESP_LOGI(TAG, "auto-rotate -> %d deg", q * 90);
 }
 
+static bool qmi_lock_take(TickType_t tmo)
+{
+    if (!s_qmi_lock) s_qmi_lock = xSemaphoreCreateMutex();
+    return s_qmi_lock && xSemaphoreTake(s_qmi_lock, tmo) == pdTRUE;
+}
+
+static bool qmi_ref_enable(void)
+{
+    static bool s_hw_on;
+    bool want = s_autorot_on || s_aq_motion_on;
+    if (want == s_hw_on) return s_hw_on;
+    if (want) {
+        if (muse_qmi8658_enable(bsp_i2c_get_handle(), true) == ESP_OK) {
+            s_hw_on = true;
+        }
+    } else {
+        (void)muse_qmi8658_enable(bsp_i2c_get_handle(), false);
+        s_hw_on = false;
+    }
+    return s_hw_on;
+}
+
+bool muse_board_aq_motion(bool enable, int16_t *x, int16_t *y, int16_t *z)
+{
+    if (!s_panel || !qmi_lock_take(pdMS_TO_TICKS(5))) return false;
+    s_aq_motion_on = enable;
+    bool ok = false;
+    if (enable && qmi_ref_enable() && x && y && z) {
+        muse_motion_sample_t s = {0};
+        if (muse_qmi8658_read(&s) == ESP_OK) {
+            *x = s.x;
+            *y = s.y;
+            *z = s.z;
+            ok = true;
+        }
+    } else if (!enable) {
+        (void)qmi_ref_enable();
+    }
+    xSemaphoreGive(s_qmi_lock);
+    return ok;
+}
+
 static void ws_autorot_task(void *arg)
 {
     (void)arg;
-    if (muse_qmi8658_enable(bsp_i2c_get_handle(), true) != ESP_OK) {
+    bool ready = false;
+    if (qmi_lock_take(pdMS_TO_TICKS(100))) {
+        ready = qmi_ref_enable();
+        xSemaphoreGive(s_qmi_lock);
+    }
+    if (!ready) {
         ESP_LOGW(TAG, "QMI8658 unavailable: auto-rotate stopped");
         s_autorot_task_running = false;
         vTaskDelete(NULL);
@@ -150,7 +199,12 @@ static void ws_autorot_task(void *arg)
     int pending = -1, streak = 0;
     while (s_autorot_on) {
         muse_motion_sample_t s = {0};
-        if (muse_qmi8658_read(&s) == ESP_OK) {
+        esp_err_t r = ESP_FAIL;
+        if (qmi_lock_take(pdMS_TO_TICKS(10))) {
+            r = muse_qmi8658_read(&s);
+            xSemaphoreGive(s_qmi_lock);
+        }
+        if (r == ESP_OK) {
             int ax = s.x < 0 ? -s.x : s.x;
             int ay = s.y < 0 ? -s.y : s.y;
             int q = -1;
@@ -177,7 +231,10 @@ static void ws_autorot_task(void *arg)
         }
         vTaskDelay(pdMS_TO_TICKS(250));
     }
-    (void)muse_qmi8658_enable(bsp_i2c_get_handle(), false);
+    if (qmi_lock_take(pdMS_TO_TICKS(100))) {
+        (void)qmi_ref_enable();
+        xSemaphoreGive(s_qmi_lock);
+    }
     s_autorot_task_running = false;
     vTaskDelete(NULL);
 }

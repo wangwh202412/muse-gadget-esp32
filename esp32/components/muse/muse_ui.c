@@ -29,6 +29,9 @@
 #if CONFIG_MUSE_RADIO_PAGE
 #include "muse_radio.h"
 #endif
+#if CONFIG_MUSE_AQUARIUM_PAGE
+#include "muse_aquarium.h"
+#endif
 #include "muse_swipe.h"
 #include "muse_mic_ring.h"
 #include "muse_touch.h"
@@ -211,6 +214,9 @@ static lv_obj_t *s_xiaozhi;
 #if CONFIG_MUSE_KOMARI_PAGE
 static lv_obj_t *s_komari;
 #endif
+#if CONFIG_MUSE_AQUARIUM_PAGE
+static lv_obj_t *s_aquarium;
+#endif
 #if CONFIG_MUSE_LICHUANG_SD
 static lv_obj_t *s_tf;
 #endif
@@ -246,6 +252,9 @@ static void tile_changed_cb(lv_event_t *e)
 #endif
 #if CONFIG_MUSE_RADIO_PAGE
     muse_radio_set_active(active == s_radio);
+#endif
+#if CONFIG_MUSE_AQUARIUM_PAGE
+    muse_aquarium_set_active(active == s_aquarium);
 #endif
 #if CONFIG_MUSE_LATEST_REPLY
     muse_latest_reply_set_visible(active == muse_latest_reply_tile());
@@ -291,7 +300,7 @@ static int32_t s_wrap_sy;
 static lv_obj_t *s_status;     /* the Status page, one swipe right of the home */
 /* Every optional tile adds a page dot: the latest reply, Komari, Xiaozhi,
  * Status (on the v1.0 home), the face, TF and Settings: at most seven. */
-#define PAGE_DOTS 8
+#define PAGE_DOTS 9
 static lv_obj_t *s_dots[PAGE_DOTS];
 static int s_ndots;
 /* The v1.0 home: the reference layout on every full-layout touch
@@ -317,6 +326,10 @@ static int page_dot_index(lv_obj_t *active)
 #endif
 #if CONFIG_MUSE_KOMARI_PAGE
     if (active == s_komari) return i;
+    i++;
+#endif
+#if CONFIG_MUSE_AQUARIUM_PAGE
+    if (active == s_aquarium) return i;
     i++;
 #endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
@@ -2705,6 +2718,12 @@ static void build_screen(void)
         muse_komari_build(s_komari);
         left_pages = true;
 #endif
+#if CONFIG_MUSE_AQUARIUM_PAGE
+        s_aquarium = lv_tileview_add_tile(s_tv, col, 0, col ? LV_DIR_HOR : LV_DIR_RIGHT);
+        col++;
+        muse_aquarium_build(s_aquarium);
+        left_pages = true;
+#endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
         s_xiaozhi = lv_tileview_add_tile(s_tv, col, 0, col ? LV_DIR_HOR : LV_DIR_RIGHT);
         col++;
@@ -3576,6 +3595,9 @@ static void update_control_hints(muse_mode_t mode)
 #if CONFIG_MUSE_KOMARI_PAGE
     if (active == s_komari) settings = false;
 #endif
+#if CONFIG_MUSE_AQUARIUM_PAGE
+    if (active == s_aquarium) settings = false;
+#endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
     if (active == s_xiaozhi) settings = false;
 #endif
@@ -3669,6 +3691,9 @@ static void build_overlays(void)
     ndots++;
 #endif
 #if CONFIG_MUSE_KOMARI_PAGE
+    ndots++;
+#endif
+#if CONFIG_MUSE_AQUARIUM_PAGE
     ndots++;
 #endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
@@ -4991,6 +5016,10 @@ void muse_ui_page_name(char *buf, size_t n)
     } else if (s_komari && lv_tileview_get_tile_active(s_tv) == s_komari) {
         strlcpy(buf, "komari", n);
 #endif
+#if CONFIG_MUSE_AQUARIUM_PAGE
+    } else if (s_aquarium && lv_tileview_get_tile_active(s_tv) == s_aquarium) {
+        strlcpy(buf, "aquarium", n);
+#endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
     } else if (s_xiaozhi && lv_tileview_get_tile_active(s_tv) == s_xiaozhi) {
         strlcpy(buf, "xiaozhi", n);
@@ -5564,6 +5593,10 @@ void muse_ui_goto(const char *page)
 #if CONFIG_MUSE_KOMARI_PAGE
     } else if (!strcmp(page, "komari") && s_komari) {
         lv_tileview_set_tile(s_tv, s_komari, LV_ANIM_OFF);
+#endif
+#if CONFIG_MUSE_AQUARIUM_PAGE
+    } else if (!strcmp(page, "aquarium") && s_aquarium) {
+        lv_tileview_set_tile(s_tv, s_aquarium, LV_ANIM_OFF);
 #endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
     } else if (!strcmp(page, "xiaozhi") && s_xiaozhi) {
