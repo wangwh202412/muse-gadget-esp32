@@ -125,7 +125,7 @@ if(CONFIG_MUSE_ENABLED)
         if(CONFIG_MUSE_TTS_LOCAL)
             list(APPEND srcs "muse_tts_engine.c")   # speaking replies: Volcono/local TTS behind muse_tts.h
         endif()
-        list(APPEND embed "test_reply.mp3")   # muse_chat_mp3_selftest
+        # test_reply.mp3 (21.6 KB) omitted to save flash; muse_chat_mp3_selftest returns 0.
         if(CONFIG_MUSE_RESEND_NOTES)
             list(APPEND srcs "muse_resend.c")   # when a note that didn't send goes again
         endif()

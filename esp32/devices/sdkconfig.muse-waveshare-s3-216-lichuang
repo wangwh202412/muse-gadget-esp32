@@ -29,10 +29,10 @@
 CONFIG_MUSE_CJK_FONT=y
 CONFIG_MUSE_CJK_FONT_NOTO=y
 
-# Files stored by Chinese Windows/macOS tools use UTF-8 long names. Without
-# this FatFS API setting their names become CP437 aliases (for example 004□~1),
-# so the player cannot reopen the track the list just displayed.
-CONFIG_FATFS_CODEPAGE_936=y
+# Files stored by Chinese Windows/macOS tools use UTF-8 long names (stored as
+# UTF-16LE LFN entries). Keeping API encoding UTF-8 preserves them; CP437
+# avoids pulling in ~168 KB of FatFS GBK 8.3 SFN tables (oem2uni936/uni2oem936).
+CONFIG_FATFS_CODEPAGE_437=y
 CONFIG_FATFS_API_ENCODING_UTF_8=y
 
 # Live voice calls with Muse (experimental), as on Lichuang.
