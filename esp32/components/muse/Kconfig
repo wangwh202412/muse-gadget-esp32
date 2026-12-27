@@ -1363,4 +1363,29 @@ endif
           swaying corals, 3 benthic critters, tap/shake feeding,
           touch fish picker, and NVS state persistence.
 
+    config MUSE_AGY_PAGE
+        bool "Antigravity usage & quota page"
+        depends on MUSE_HOME_PAGE
+        default n
+        help
+          Adds a tile after the Komari page showing Google AI Pro
+          credits balance, today's token usage, and per-model 5h/weekly
+          quotas fetched from a user-hosted HTTPS/HTTP JSON relay.
+
+    config MUSE_AGY_URL
+        string "Default Antigravity relay URL"
+        depends on MUSE_AGY_PAGE
+        default ""
+        help
+          First-run default for the Antigravity relay endpoint; Settings ->
+          Antigravity can override it afterwards (stored in NVS).
+
+    config MUSE_AGY_TOKEN
+        string "Default Antigravity Bearer token"
+        depends on MUSE_AGY_PAGE
+        default ""
+        help
+          First-run default for the optional Bearer token; Settings ->
+          Antigravity can override it afterwards (stored in NVS).
+
 endmenu

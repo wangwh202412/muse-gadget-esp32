@@ -64,6 +64,12 @@ CONFIG_MUSE_RADIO_PAGE=y
 # 6xdax/holocubic-cyber-aquarium (GPL-3.0), 0 extra tasks, NVS persistence.
 CONFIG_MUSE_AQUARIUM_PAGE=y
 
+# Antigravity usage & quota page (placed after Komari): fetches compact JSON
+# from a user-hosted VPS/LAN relay with optional Bearer token.
+CONFIG_MUSE_AGY_PAGE=y
+CONFIG_MUSE_AGY_URL=""
+CONFIG_MUSE_AGY_TOKEN=""
+
 # The Waveshare schematic lists a TF slot on SPI (CMD 1, CLK 2, D0 3,
 # CS 41); use the TF UI, HTTP server, MP3 playback and image preview there.
 # The slot is independent of the optional Lichuang camera hardware.
