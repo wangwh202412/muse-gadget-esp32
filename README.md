@@ -1,15 +1,18 @@
-# 立创·实战派 ESP32-S3 Muse Gadget
+# ESP32-S3 Muse Gadget（立创·实战派 & 微雪 2.16）
 
-[![Release](https://img.shields.io/github/v/release/wangwh202412/muse-gadget-lichuang?display_name=tag&sort=semver)](https://github.com/wangwh202412/muse-gadget-lichuang/releases/latest)
+[![Release](https://img.shields.io/github/v/release/wangwh202412/muse-gadget-esp32?display_name=tag&sort=semver)](https://github.com/wangwh202412/muse-gadget-esp32/releases/latest)
 
-面向 **LCKFB 立创·实战派 / Szpi ESP32-S3** 开发板的 [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk) 社区移植和功能扩展项目。
+面向 ESP32-S3 开发板的 [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk) 社区移植与功能扩展仓库，包含两个开发板分支：
 
-- 板卡 ID：`lichuang_dev`
-- 硬件：ESP32-S3R8，**16 MiB Flash + 8 MiB Octal PSRAM**
+| 分支 | 开发板 | 屏幕 | 状态 / 版本 | 说明文档 |
+|---|---|---|---|---|
+| **`main` / `lichuang`** | 立创·实战派 / Szpi ESP32-S3 | 320×240 横屏 ST7789 | [v1.4.0](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.0) | [README-lichuang.md](README-lichuang.md) |
+| **`waveshare-2.16`** | Waveshare ESP32-S3-Touch-AMOLED-2.16 | 480×480 AMOLED | 源码同步（含赛博鱼缸 / 自动旋转） | 切换分支查看 `README-waveshare-216.md` |
+
+- 默认分支板卡 ID：`lichuang_dev`（ESP32-S3R8，**16 MiB Flash + 8 MiB Octal PSRAM**）
 - 开发环境：**ESP-IDF v6.0.3**
-- 当前版本：[v1.4.0](https://github.com/wangwh202412/muse-gadget-lichuang/releases/tag/v1.4.0)
 
-> 这是社区维护的立创板适配版本，不是 Meta 官方支持的板卡配置。
+> 这是社区维护的 ESP32-S3 开发板适配仓库，不是 Meta 官方支持的板卡配置。
 
 ## 功能概览
 
@@ -39,8 +42,8 @@
 完整的功能、分区、资源、火山 TTS 设置和限制请见：
 
 - [立创版本完整说明（中文）](README-lichuang.md)
-- [v1.4.0 Release Notes](https://github.com/wangwh202412/muse-gadget-lichuang/releases/tag/v1.4.0)
-- [v1.3.0 Release Notes](https://github.com/wangwh202412/muse-gadget-lichuang/releases/tag/v1.3.0)
+- [v1.4.0 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.0)
+- [v1.3.0 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.3.0)
 
 ## 快速构建与刷写
 
