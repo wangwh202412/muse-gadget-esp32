@@ -38,8 +38,9 @@
  *   knob to turn.
  * - The ES7210's MIC3 input is the speaker reference xiaozhi uses for
  *   AEC; it is not selected here, Muse takes MIC1 (mic_slot 0).
- * - read_power is NULL for now: the SY6302 gauge on the I2C bus is a
- *   follow-up, so Settings shows no battery yet.
+ * - read_power queries the SY6302 fuel gauge (0x55) using remaining/full
+ *   capacity (0x36 / 0x08), since 0x0E is actually a status byte whose
+ *   bit 5 (0x20) clears while charging (0x60=96 -> 0x40=64).
  * - power_off returns ESP_ERR_NOT_SUPPORTED: the board's power key is
  *   a hardware latch (AK8052), no software power-off is verified.
  */
@@ -103,7 +104,8 @@ static const char *TAG = "board";
 
 #define SY6302_ADDR 0x55      /* fuel gauge on battery-equipped revisions */
 #define SY6302_REG_BASE 0x00
-#define SY6302_READ_LEN 18    /* 0x00..0x11 */
+#define SY6302_REG_REM  0x36  /* remaining capacity, 16-bit LE, 0.1 mAh */
+#define SY6302_READ_LEN 16    /* 0x00..0x0F (voltage, current, FCC, status) */
 #define SY6302_CHG_MA   25
 
 #define TALK_GPIO GPIO_NUM_0  /* BOOT button */
@@ -407,17 +409,25 @@ static esp_err_t read_power(muse_power_t *out)
     esp_err_t err = i2c_master_transmit_receive(s_gauge_dev, &reg, 1, d, sizeof(d), 50);
     if (err != ESP_OK) return err;
 
+    uint8_t r36 = SY6302_REG_REM;
+    uint8_t remb[2];
+    err = i2c_master_transmit_receive(s_gauge_dev, &r36, 1, remb, sizeof(remb), 50);
+    if (err != ESP_OK) return err;
+
     int mv = (int16_t)(d[0x00] | (d[0x01] << 8));
     int ma = (int16_t)(d[0x04] | (d[0x05] << 8));
-    int soc_raw = d[0x0E];
-    int soc = soc_raw & ~0x02;
-    if (mv < 2000 || mv > 5000 || soc > 100) {
+    uint32_t fcc = (uint16_t)(d[0x08] | (d[0x09] << 8));
+    uint32_t rem = (uint16_t)(remb[0] | (remb[1] << 8));
+    if (mv < 2000 || mv > 5000 || fcc == 0 || fcc >= 65000 || rem > fcc + fcc / 20) {
         return ESP_ERR_INVALID_RESPONSE;
     }
+    int soc = (int)((rem * 100u + fcc / 2u) / fcc);
+    if (soc > 100) soc = 100;
+
     if (!s_gauge_logged) {
         s_gauge_logged = true;
-        ESP_LOGI(TAG, "SY6302: %d mV, %d mA, soc=%d%% (raw 0x0E=0x%02x 0x0F=0x%02x)",
-                 mv, ma, soc, d[0x0E], d[0x0F]);
+        ESP_LOGI(TAG, "SY6302: %d mV, %d mA, rem=%lu/%lu (soc=%d%%, 0x0E=0x%02x)",
+                 mv, ma, (unsigned long)rem, (unsigned long)fcc, soc, d[0x0E]);
     }
     out->battery_pct = soc;
     out->battery_mv = mv;
