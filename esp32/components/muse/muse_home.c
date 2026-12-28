@@ -142,10 +142,36 @@ static lv_obj_t *mk_label(lv_obj_t *parent, const lv_font_t *font,
  * mount state (CONFIG_MUSE_LICHUANG_SD): lit while a card is mounted,
  * faint otherwise. */
 static lv_obj_t *s_stat[STAT_N];   /* [0] wifi [1] ble [2] speaker [3] mic [4] camera [5] sd */
+static lv_obj_t *s_batt_bolt;
 static lv_obj_t *s_batt_box;
 static lv_obj_t *s_batt_tip;
 static lv_obj_t *s_batt_fill;
 static lv_obj_t *s_batt_lbl;
+
+/* 9x12 RGB565 charging bolt pre-blended onto COL_BG (0x0a141f), #28e19b.
+ * Kept as a bitmap because LVGL symbol glyphs do not render in the
+ * montserrat fonts on this build. */
+static const uint8_t s_bolt_map[] = {
+    0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0x86, 0x09, 0xc4, 0x08, 0xa3, 0x08, 0xa3, 0x08,
+    0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0xe4, 0x08, 0x4c, 0x1c, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08,
+    0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0xa4, 0x08, 0x4f, 0x25, 0x29, 0x13, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08,
+    0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0x8d, 0x1c, 0xd2, 0x26, 0xe4, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08,
+    0xa3, 0x08, 0xa3, 0x08, 0x8a, 0x1b, 0x13, 0x2f, 0x0e, 0x1d, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08,
+    0xa3, 0x08, 0x88, 0x12, 0xf3, 0x2e, 0x13, 0x2f, 0x13, 0x2f, 0x13, 0x2f, 0x13, 0x2f, 0x51, 0x26, 0x25, 0x09,
+    0x25, 0x09, 0x2e, 0x1d, 0x6f, 0x25, 0x6f, 0x25, 0x31, 0x26, 0x13, 0x2f, 0xb2, 0x26, 0xc6, 0x11, 0xa3, 0x08,
+    0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0x6f, 0x25, 0x13, 0x2f, 0xa8, 0x12, 0xa3, 0x08, 0xa3, 0x08,
+    0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0x45, 0x09, 0x13, 0x2f, 0xab, 0x1b, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08,
+    0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0xab, 0x1b, 0xad, 0x1c, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08,
+    0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0x6d, 0x1c, 0xa4, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08,
+    0xa3, 0x08, 0xa3, 0x08, 0x04, 0x09, 0x25, 0x09, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08, 0xa3, 0x08,
+};
+static const lv_image_dsc_t s_bolt_img = {
+    .header = { .magic = LV_IMAGE_HEADER_MAGIC,
+                .cf = LV_COLOR_FORMAT_RGB565,
+                .w = 9, .h = 12, .stride = 18 },
+    .data_size = sizeof(s_bolt_map),
+    .data = s_bolt_map,
+};
 
 /* Right-align the icon row against the clock, squeezing the pitch if
  * the city name runs long. SZPI's status bar (28 px, everything
@@ -197,28 +223,40 @@ static void update_status_icons(void)
     lv_image_set_src(s_stat[5], lichuang_sd_mounted() ? &stat_sd_lit
                                                       : &stat_sd_faint);
 #endif
-    if (s_batt_lbl && s_batt_fill && s_batt_box && s_batt_tip) {
+    if (s_batt_lbl && s_batt_fill && s_batt_box && s_batt_tip && s_batt_bolt) {
         muse_power_t p = muse_state_power();
         if (p.battery_pct >= 0) {
+            /* Keyed on external power (USB) like Waveshare, so a full
+             * battery still on USB keeps the green frame and bolt. */
+            bool chg = p.usb || p.charging;
+            bool low = !chg && p.battery_pct <= 15;
+            uint32_t frame_col = chg ? 0x28e19b : 0xffffff;
+            uint32_t fill_col = chg ? 0x28e19b : (low ? 0xf05868 : 0xffffff);
+            uint32_t text_col = chg ? 0x28e19b : (low ? 0xf05868 : 0xffffff);
+
             char bbuf[16];
-            snprintf(bbuf, sizeof(bbuf), p.charging ? "+%d%%" : "%d%%", p.battery_pct);
+            snprintf(bbuf, sizeof(bbuf), "%d%%", p.battery_pct);
             lv_label_set_text(s_batt_lbl, bbuf);
             lv_obj_align(s_batt_lbl, LV_ALIGN_TOP_RIGHT, -12, 39);
             lv_obj_align_to(s_batt_box, s_batt_lbl, LV_ALIGN_OUT_LEFT_MID, -6, 0);
             lv_obj_align_to(s_batt_tip, s_batt_box, LV_ALIGN_OUT_RIGHT_MID, 0, 0);
-            uint32_t col = p.charging ? 0x28e19b :
-                           (p.battery_pct <= 20 ? 0xf05868 :
-                            (p.battery_pct <= 40 ? 0xf0a840 : 0x38d36c));
+            lv_obj_align_to(s_batt_bolt, s_batt_box, LV_ALIGN_OUT_LEFT_MID, -3, 0);
+
             int fw = (14 * p.battery_pct + 50) / 100;
             if (fw < 2) fw = 2;
             if (fw > 14) fw = 14;
             lv_obj_set_width(s_batt_fill, fw);
-            lv_obj_set_style_bg_color(s_batt_fill, lv_color_hex(col), 0);
-            lv_obj_set_style_text_color(s_batt_lbl, lv_color_hex(p.charging ? 0x28e19b : 0xb8cde0), 0);
+            lv_obj_set_style_border_color(s_batt_box, lv_color_hex(frame_col), 0);
+            lv_obj_set_style_bg_color(s_batt_tip, lv_color_hex(frame_col), 0);
+            lv_obj_set_style_bg_color(s_batt_fill, lv_color_hex(fill_col), 0);
+            lv_obj_set_style_text_color(s_batt_lbl, lv_color_hex(text_col), 0);
+
             lv_obj_remove_flag(s_batt_box, LV_OBJ_FLAG_HIDDEN);
             lv_obj_remove_flag(s_batt_tip, LV_OBJ_FLAG_HIDDEN);
             lv_obj_remove_flag(s_batt_lbl, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_flag(s_batt_bolt, LV_OBJ_FLAG_HIDDEN, !chg);
         } else {
+            lv_obj_add_flag(s_batt_bolt, LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(s_batt_box, LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(s_batt_tip, LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(s_batt_lbl, LV_OBJ_FLAG_HIDDEN);
@@ -787,14 +825,14 @@ void muse_home_build(lv_obj_t *tile)
     layout_status_icons();
 
     /* Compact battery icon + percentage under the clock (row 2 right). */
-    s_batt_lbl = mk_label(tile, &lv_font_montserrat_12, 0xb8cde0, 0, 39);
+    s_batt_lbl = mk_label(tile, &lv_font_montserrat_12, 0xffffff, 0, 39);
     lv_label_set_text(s_batt_lbl, "--%");
     lv_obj_align(s_batt_lbl, LV_ALIGN_TOP_RIGHT, -12, 39);
 
     s_batt_box = lv_obj_create(tile);
     lv_obj_remove_style_all(s_batt_box);
     lv_obj_set_size(s_batt_box, 18, 10);
-    lv_obj_set_style_border_color(s_batt_box, lv_color_hex(0x7c96b2), 0);
+    lv_obj_set_style_border_color(s_batt_box, lv_color_hex(0xffffff), 0);
     lv_obj_set_style_border_width(s_batt_box, 1, 0);
     lv_obj_set_style_radius(s_batt_box, 2, 0);
     lv_obj_remove_flag(s_batt_box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
@@ -803,7 +841,7 @@ void muse_home_build(lv_obj_t *tile)
     s_batt_tip = lv_obj_create(tile);
     lv_obj_remove_style_all(s_batt_tip);
     lv_obj_set_size(s_batt_tip, 2, 4);
-    lv_obj_set_style_bg_color(s_batt_tip, lv_color_hex(0x7c96b2), 0);
+    lv_obj_set_style_bg_color(s_batt_tip, lv_color_hex(0xffffff), 0);
     lv_obj_set_style_bg_opa(s_batt_tip, LV_OPA_COVER, 0);
     lv_obj_remove_flag(s_batt_tip, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_align_to(s_batt_tip, s_batt_box, LV_ALIGN_OUT_RIGHT_MID, 0, 0);
@@ -812,10 +850,16 @@ void muse_home_build(lv_obj_t *tile)
     lv_obj_remove_style_all(s_batt_fill);
     lv_obj_set_size(s_batt_fill, 10, 6);
     lv_obj_set_pos(s_batt_fill, 2, 2);
-    lv_obj_set_style_bg_color(s_batt_fill, lv_color_hex(0x38d36c), 0);
+    lv_obj_set_style_bg_color(s_batt_fill, lv_color_hex(0xffffff), 0);
     lv_obj_set_style_bg_opa(s_batt_fill, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(s_batt_fill, 1, 0);
     lv_obj_remove_flag(s_batt_fill, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    s_batt_bolt = lv_image_create(tile);
+    lv_image_set_src(s_batt_bolt, &s_bolt_img);
+    lv_obj_remove_flag(s_batt_bolt, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align_to(s_batt_bolt, s_batt_box, LV_ALIGN_OUT_LEFT_MID, -3, 0);
+    lv_obj_add_flag(s_batt_bolt, LV_OBJ_FLAG_HIDDEN);
 
     update_status_icons();
 
