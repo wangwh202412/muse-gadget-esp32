@@ -38,10 +38,13 @@
  *   knob to turn.
  * - The ES7210's MIC3 input is the speaker reference xiaozhi uses for
  *   AEC; it is not selected here, Muse takes MIC1 (mic_slot 0).
- * - read_power queries the SY6302 fuel gauge (0x55) using its filtered
- *   OCV register (0x3C..0x3D, fallback 0x00..0x01) mapped through a 1S
- *   Li-ion curve, because 0x0E is a status byte (bit 5 clears to 0
- *   while charging) and 0x08..0x09 drifts upward with charging voltage.
+ * - read_power queries the SY6302 fuel gauge (0x55) using its live
+ *   voltage (0x3C..0x3D) compensated by its real signed current
+ *   (0x3A..0x3B, +chg/-dis) and measured DC resistance (~118 mOhm),
+ *   mapped through a 1S Li-ion OCV curve. 0x0E is a status byte
+ *   (bit 5 clears to 0 while charging), 0x00..0x01 latches high while
+ *   discharging, 0x04..0x05 tracks (0x3C - 0x00) instead of real
+ *   current, and 0x08..0x09 drifts upward while charging.
  * - power_off returns ESP_ERR_NOT_SUPPORTED: the board's power key is
  *   a hardware latch (AK8052), no software power-off is verified.
  */
@@ -103,11 +106,13 @@ static const char *TAG = "board";
 #define PCA9557_PA_EN 1
 #define PCA9557_CAM_PWR 2
 
-#define SY6302_ADDR 0x55      /* fuel gauge on battery-equipped revisions */
-#define SY6302_REG_BASE 0x00
-#define SY6302_REG_OCV  0x3C  /* filtered / OCV cell voltage, 16-bit LE, mV */
-#define SY6302_READ_LEN 16    /* 0x00..0x0F (voltage, current, status) */
-#define SY6302_IDLE_MA  25
+#define SY6302_ADDR      0x55 /* fuel gauge on battery-equipped revisions */
+#define SY6302_REG_BASE  0x00
+#define SY6302_REG_CURR  0x3A /* signed 16-bit LE real battery current (~mA: +chg, -dis) */
+#define SY6302_READ_LEN  16   /* 0x00..0x0F (status at 0x0E, fallback V at 0x00) */
+#define SY6302_R_MOHM    118  /* calibrated cell + protection + path DC resistance */
+#define SY6302_IR_MAX_MV 150  /* clamp IR compensation against transient glitches */
+#define SY6302_IDLE_MA   25
 
 #define TALK_GPIO GPIO_NUM_0  /* BOOT button */
 
@@ -439,44 +444,66 @@ static esp_err_t read_power(muse_power_t *out)
         return err;
     }
 
-    int mv_term = (int16_t)(d[0x00] | (d[0x01] << 8));
-    int ma = (int16_t)(d[0x04] | (d[0x05] << 8));
-    int mv_ocv = 0;
-    uint8_t rocv = SY6302_REG_OCV;
-    uint8_t ocvb[2];
-    if (i2c_master_transmit_receive(s_gauge_dev, &rocv, 1, ocvb, sizeof(ocvb), 100) == ESP_OK) {
-        mv_ocv = (int16_t)(ocvb[0] | (ocvb[1] << 8));
+    int mv_fallback = (int16_t)(d[0x00] | (d[0x01] << 8));
+    int i_curr = 0;
+    int mv_live = 0;
+    bool have_live = false;
+    uint8_t r3a = SY6302_REG_CURR;
+    uint8_t liveb[4];
+    if (i2c_master_transmit_receive(s_gauge_dev, &r3a, 1, liveb, sizeof(liveb), 100) == ESP_OK) {
+        i_curr = (int16_t)(liveb[0] | (liveb[1] << 8));
+        mv_live = (int16_t)(liveb[2] | (liveb[3] << 8));
+        have_live = (mv_live >= 2500 && mv_live <= 4500);
     }
 
-    /* Prefer filtered OCV (0x3C..0x3D) when sane so CV charging does not
-     * pin the percentage artificially at 100% or sag under load. */
-    int mv_soc = (mv_ocv >= 2500 && mv_ocv <= 4500) ? mv_ocv : mv_term;
-    if (mv_soc < 2000 || mv_soc > 5000) {
+    int mv_ocv;
+    if (have_live) {
+        /* Remove I * R drop/rise so plug/unplug and Wi-Fi TX bursts stay steady. */
+        int ir_mv = (i_curr * SY6302_R_MOHM) / 1000;
+        if (ir_mv > SY6302_IR_MAX_MV) ir_mv = SY6302_IR_MAX_MV;
+        if (ir_mv < -SY6302_IR_MAX_MV) ir_mv = -SY6302_IR_MAX_MV;
+        mv_ocv = mv_live - ir_mv;
+    } else {
+        mv_ocv = mv_fallback;
+    }
+    if (mv_ocv < 2000 || mv_ocv > 5000) {
         if (!s_last_err_log || (now - s_last_err_log) >= pdMS_TO_TICKS(10000)) {
             s_last_err_log = now;
-            ESP_LOGW(TAG, "SY6302 invalid voltage: term=%d ocv=%d 0x0E=0x%02x",
-                     mv_term, mv_ocv, d[0x0E]);
+            ESP_LOGW(TAG, "SY6302 invalid voltage: live=%d fb=%d i=%d 0x0E=0x%02x",
+                     mv_live, mv_fallback, i_curr, d[0x0E]);
         }
         return ESP_ERR_INVALID_RESPONSE;
     }
-    int soc = liion_ocv_pct(mv_soc);
 
-    /* SY6302 0x0E bit 5 (0x20) clears to 0 while charging (0x60 -> 0x40),
-     * which stays reliable even when the 0x04 current register drifts. */
+    static int s_mv_filt = -1;
+    static int s_last_soc = -1;
+    if (s_mv_filt < 0 || mv_ocv > s_mv_filt + 250 || mv_ocv < s_mv_filt - 250) {
+        s_mv_filt = mv_ocv;
+    } else {
+        s_mv_filt = (s_mv_filt * 3 + mv_ocv) / 4;
+    }
+    int soc = liion_ocv_pct(s_mv_filt);
+    if (s_last_soc >= 0) {
+        if (soc > s_last_soc + 1) soc = s_last_soc + 1;
+        else if (soc < s_last_soc - 1) soc = s_last_soc - 1;
+    }
+    s_last_soc = soc;
+
+    /* SY6302 0x0E bit 5 (0x20) clears to 0 while charging (0x60 -> 0x40). */
     bool status_chg = ((d[0x0E] & 0x20) == 0);
     bool charging = status_chg;
-    bool usb = status_chg || (ma >= -SY6302_IDLE_MA && ma <= SY6302_IDLE_MA);
+    bool usb = status_chg || (have_live && i_curr >= -SY6302_IDLE_MA);
 
     static int s_last_state = -1;
     int state = (usb ? 2 : 0) | (charging ? 1 : 0);
     if (!s_gauge_logged || state != s_last_state) {
         s_gauge_logged = true;
         s_last_state = state;
-        ESP_LOGI(TAG, "SY6302: term=%d mV ocv=%d mV soc=%d%% (0x0E=0x%02x, ma=%d, usb=%d chg=%d)",
-                 mv_term, mv_ocv, soc, d[0x0E], ma, usb, charging);
+        ESP_LOGI(TAG, "SY6302: v=%d mV i=%d mA ocv=%d mV (filt=%d) soc=%d%% (0x0E=0x%02x, usb=%d chg=%d)",
+                 mv_live, i_curr, mv_ocv, s_mv_filt, soc, d[0x0E], usb, charging);
     }
     out->battery_pct = soc;
-    out->battery_mv = mv_soc;
+    out->battery_mv = s_mv_filt;
     out->charging = charging;
     out->usb = usb;
     return ESP_OK;
