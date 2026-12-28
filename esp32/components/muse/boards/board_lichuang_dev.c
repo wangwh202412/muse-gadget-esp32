@@ -404,21 +404,42 @@ static unsigned poll_buttons(void)
 static esp_err_t read_power(muse_power_t *out)
 {
     if (!out || !s_gauge_dev) return ESP_ERR_NOT_FOUND;
+    static TickType_t s_last_err_log = 0;
+    TickType_t now = xTaskGetTickCount();
     uint8_t reg = SY6302_REG_BASE;
     uint8_t d[SY6302_READ_LEN];
-    esp_err_t err = i2c_master_transmit_receive(s_gauge_dev, &reg, 1, d, sizeof(d), 50);
-    if (err != ESP_OK) return err;
+    esp_err_t err = i2c_master_transmit_receive(s_gauge_dev, &reg, 1, d, sizeof(d), 100);
+    if (err != ESP_OK) {
+        if (!s_last_err_log || (now - s_last_err_log) >= pdMS_TO_TICKS(10000)) {
+            s_last_err_log = now;
+            ESP_LOGW(TAG, "SY6302 read 0x00 failed: %s", esp_err_to_name(err));
+        }
+        return err;
+    }
 
     uint8_t r36 = SY6302_REG_REM;
     uint8_t remb[2];
-    err = i2c_master_transmit_receive(s_gauge_dev, &r36, 1, remb, sizeof(remb), 50);
-    if (err != ESP_OK) return err;
+    err = i2c_master_transmit_receive(s_gauge_dev, &r36, 1, remb, sizeof(remb), 100);
+    if (err != ESP_OK) {
+        if (!s_last_err_log || (now - s_last_err_log) >= pdMS_TO_TICKS(10000)) {
+            s_last_err_log = now;
+            ESP_LOGW(TAG, "SY6302 read 0x36 failed: %s", esp_err_to_name(err));
+        }
+        return err;
+    }
 
     int mv = (int16_t)(d[0x00] | (d[0x01] << 8));
     int ma = (int16_t)(d[0x04] | (d[0x05] << 8));
     uint32_t fcc = (uint16_t)(d[0x08] | (d[0x09] << 8));
     uint32_t rem = (uint16_t)(remb[0] | (remb[1] << 8));
-    if (mv < 2000 || mv > 5000 || fcc == 0 || fcc >= 65000 || rem > fcc + fcc / 20) {
+    /* Allow rem slightly above FCC while the gauge re-learns full charge
+     * after charging/reset; clamp SOC to 100% instead of hiding battery. */
+    if (mv < 2000 || mv > 5000 || fcc < 500 || fcc >= 65000 || rem > fcc * 2u) {
+        if (!s_last_err_log || (now - s_last_err_log) >= pdMS_TO_TICKS(10000)) {
+            s_last_err_log = now;
+            ESP_LOGW(TAG, "SY6302 invalid: mv=%d ma=%d rem=%lu fcc=%lu 0x0E=0x%02x",
+                     mv, ma, (unsigned long)rem, (unsigned long)fcc, d[0x0E]);
+        }
         return ESP_ERR_INVALID_RESPONSE;
     }
     int soc = (int)((rem * 100u + fcc / 2u) / fcc);
