@@ -7,15 +7,15 @@
 - 板卡 ID：`lichuang_dev`
 - 硬件：ESP32-S3R8，**16 MiB Flash + 8 MiB Octal PSRAM**
 - 开发环境：**ESP-IDF v6.0.3**
-- 当前版本：[v1.3.0](https://github.com/wangwh202412/muse-gadget-lichuang/releases/tag/v1.3.0)
+- 当前版本：[v1.4.0](https://github.com/wangwh202412/muse-gadget-lichuang/releases/tag/v1.4.0)
 
 > 这是社区维护的立创板适配版本，不是 Meta 官方支持的板卡配置。
 
 ## 功能概览
 
-- **硬件驱动**：320×240 ST7789 横屏、FT6336 触摸、PCA9557 IO 扩展、ES8311 扬声器、ES7210 双 MEMS 麦克风、BOOT 说话/配对确认键。
-- **Muse 功能**：BLE 配对、Wi-Fi 配网、语音笔记、文字/音频回复、实验性实时语音通话。
-- **扩展功能**：首页天气与空气质量、Komari 服务器状态、Xiaozhi 语音助手、GC0308 相机、TF 卡浏览/图片/MP3/本地文件服务。
+- **硬件驱动**：320×240 ST7789 横屏、FT6336 触摸、PCA9557 IO 扩展、SY6302 电量计（`0x55`）、ES8311 扬声器、ES7210 双 MEMS 麦克风、BOOT 说话/配对确认键。
+- **Muse 功能**：BLE 配对、Wi-Fi 配网、语音笔记、文字/音频回复、实验性实时语音通话、BLE/VM 防断连修复。
+- **扩展功能**：首页 5 天天气与自适应 AQI、充电闪电电池显示、Komari 服务器状态、Antigravity 用量与额度、Xiaozhi 语音助手、GC0308 相机、TF 卡浏览/图片/旋转黑胶 MP3 播放器/本地文件服务、yoRadio 网络收音机（45 台）及循环左右滑动。
 - **双回复语音**：本地 ESP32 中文 TTS 与 Volcano / 豆包在线 TTS 可在设备设置中切换。
 
 ## 回复语音
@@ -29,17 +29,17 @@
 
 当前选择会在菜单中显示对勾，Settings 根目录也会显示正在使用的引擎。Volcano API Key 通过密码式输入框保存到**设备本机 NVS**；不会写入源码、构建配置、串口日志或 Git。未设置 Key 时选择 Volcano 会自动回退到本地语音。
 
-## v1.3.0 升级重点
+## v1.4.0 升级重点（2026-12-28）
 
-- 新增 **ESP32-S3 本地离线中文 TTS**，并与 Volcano TTS 共同使用既有 Muse 回复音频通道，避免第二个 I2S 写入器冲突。
-- 新增独立 **Muse reply voice** 子菜单，支持本地/Volcano 选择、当前项对勾与设备端 Key 保存状态。
-- 将 **Brightness** 从 Sound 移到 Settings 根目录，亮度和文字大小在独立页面管理。
-- Flash 调整为 **12 MiB 单 App + 3 MiB `voice_data`**：可容纳 `xiaole` 离线声库，当前 App 仍有约 **68% / 8.12 MiB** 余量。
-- 已在实机验证显示、触摸、Wi-Fi、TF、双 Codec 音频和本地中文 TTS 启动。
+- **新增页面与交互**：移植 yoRadio **网络收音机**（45 个电台、三色 VU 表）、**Antigravity 用量与额度页**（Komari 后，`Settings → Antigravity` 配置 URL/Token），以及首页 ↔ 设置页 **循环左右滑动**。
+- **首页升级**：新增 **SY6302 I2C 电量计**（采用 `0x36/0x08` 剩余/满充容量，避免 `0x0E` 状态位充电跳变 `96%→64%`）、常显电池百分比与绿色充电闪电图标；天气卡重构为 **未来 5 天预报（不含今天，简洁 6 行）**、22×22 小图标、5 日温差条与自适应宽度 AQI 胶囊。
+- **TF 旋转黑胶 MP3 播放器**：适配 320×240 横屏的旋转黑胶唱片、青色追踪弧、音质信息、进度圆点与圆形控制钮；播放/看图时隐藏页面圆点。
+- **防断连与内存优化**：合入 BLE 延迟断连句柄绑定（#739）与 `vm_auth_refresh_task` 重试；开启 `-Os`、`ALWAYSINTERNAL=1024` 并将大 BSS 迁至 PSRAM。实测镜像 **`3.69 MB`**（12 MB 分区剩 **`8.31 MB / 69.2%`**），稳态 **`int=48K/36K min=7K dma=41K/36K psram=774K`**。
 
 完整的功能、分区、资源、火山 TTS 设置和限制请见：
 
 - [立创版本完整说明（中文）](README-lichuang.md)
+- [v1.4.0 Release Notes](https://github.com/wangwh202412/muse-gadget-lichuang/releases/tag/v1.4.0)
 - [v1.3.0 Release Notes](https://github.com/wangwh202412/muse-gadget-lichuang/releases/tag/v1.3.0)
 
 ## 快速构建与刷写
