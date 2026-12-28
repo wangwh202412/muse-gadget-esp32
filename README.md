@@ -6,7 +6,7 @@
 
 | 分支 | 开发板 | 屏幕 | 状态 / 版本 | 说明文档 |
 |---|---|---|---|---|
-| **`main` / `lichuang`** | 立创·实战派 / Szpi ESP32-S3 | 320×240 横屏 ST7789 | [v1.4.0](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.0) | [README-lichuang.md](README-lichuang.md) |
+| **`main` / `lichuang`** | 立创·实战派 / Szpi ESP32-S3 | 320×240 横屏 ST7789 | [v1.4.1](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.1) | [README-lichuang.md](README-lichuang.md) |
 | **`waveshare-2.16`** | Waveshare ESP32-S3-Touch-AMOLED-2.16 | 480×480 AMOLED | 源码同步（含赛博鱼缸 / 自动旋转） | 切换分支查看 `README-waveshare-216.md` |
 
 - 默认分支板卡 ID：`lichuang_dev`（ESP32-S3R8，**16 MiB Flash + 8 MiB Octal PSRAM**）
@@ -32,16 +32,21 @@
 
 当前选择会在菜单中显示对勾，Settings 根目录也会显示正在使用的引擎。Volcano API Key 通过密码式输入框保存到**设备本机 NVS**；不会写入源码、构建配置、串口日志或 Git。未设置 Key 时选择 Volcano 会自动回退到本地语音。
 
+## v1.4.1 升级重点（2026-12-28）
+
+- **SY6302 电量计深度修复**：通过充/放电 64 字节全寄存器对比实测，确认 `0x00..0x01` 在放电时锁死高值、`0x04..0x05` 并非独立电流、`0x08..0x09` 随充电时间漂移、`0x0E` `bit 5` 为充电状态位；现改为单次连读 **`0x3A..0x3D`**（真实有符号电流 `~mA` + 实时端电压 `mV`），按实测等效直流内阻 **`118 mΩ`** 做 `I × R` 开路电压补偿，叠加 `3:1` EMA 滤波与 `±1%` 限速，彻底解决复位丢电量、充电丢闪电和插拔电量跳变（`96% ↔ 89%`）。
+
 ## v1.4.0 升级重点（2026-12-28）
 
 - **新增页面与交互**：移植 yoRadio **网络收音机**（45 个电台、三色 VU 表）、**Antigravity 用量与额度页**（Komari 后，`Settings → Antigravity` 配置 URL/Token），以及首页 ↔ 设置页 **循环左右滑动**。
-- **首页升级**：新增 **SY6302 I2C 电量计**（采用 `0x36/0x08` 剩余/满充容量，避免 `0x0E` 状态位充电跳变 `96%→64%`）、常显电池百分比与绿色充电闪电图标；天气卡重构为 **未来 5 天预报（不含今天，简洁 6 行）**、22×22 小图标、5 日温差条与自适应宽度 AQI 胶囊。
+- **首页升级**：新增 **SY6302 I2C 电量计**、常显电池百分比与绿色充电闪电图标；天气卡重构为 **未来 5 天预报（不含今天，简洁 6 行）**、22×22 小图标、5 日温差条与自适应宽度 AQI 胶囊。
 - **TF 旋转黑胶 MP3 播放器**：适配 320×240 横屏的旋转黑胶唱片、青色追踪弧、音质信息、进度圆点与圆形控制钮；播放/看图时隐藏页面圆点。
 - **防断连与内存优化**：合入 BLE 延迟断连句柄绑定（#739）与 `vm_auth_refresh_task` 重试；开启 `-Os`、`ALWAYSINTERNAL=1024` 并将大 BSS 迁至 PSRAM。实测镜像 **`3.69 MB`**（12 MB 分区剩 **`8.31 MB / 69.2%`**），稳态 **`int=48K/36K min=7K dma=41K/36K psram=774K`**。
 
 完整的功能、分区、资源、火山 TTS 设置和限制请见：
 
 - [立创版本完整说明（中文）](README-lichuang.md)
+- [v1.4.1 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.1)
 - [v1.4.0 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.0)
 - [v1.3.0 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.3.0)
 
