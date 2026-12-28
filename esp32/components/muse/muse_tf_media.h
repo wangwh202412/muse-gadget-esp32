@@ -37,3 +37,6 @@ void muse_tf_media_set_active(bool active);
 
 /* 1 s tick from the TF page: refreshes the now-playing bar. */
 void muse_tf_media_tick(void);
+
+/* True while an MP3 is playing/paused or the image viewer is open. */
+bool muse_tf_media_is_busy(void);

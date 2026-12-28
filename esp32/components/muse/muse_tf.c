@@ -638,7 +638,9 @@ static esp_err_t h_browse(httpd_req_t *req)
         char *enc_path = sc->enc_path;
         char *full = sc->full;
         tf_html_escape(esc_name, sizeof(sc->esc_name), ents[i].name);
-        snprintf(full, sizeof(sc->full), "%s/%s", dir, ents[i].name);
+        strlcpy(full, dir, sizeof(sc->full));
+        strlcat(full, "/", sizeof(sc->full));
+        strlcat(full, ents[i].name, sizeof(sc->full));
         tf_url_encode(enc_path, sizeof(sc->enc_path), full);
         /* One chunk per cell: a whole row (encoded path + escaped
          * name, twice) no longer fits tmp, so it goes out in pieces. */
@@ -788,8 +790,9 @@ static esp_err_t h_download(httpd_req_t *req)
     httpd_resp_set_type(req, tf_content_type(path));
     const char *base = strrchr(path, '/');
     char disp[TF_MAX_NAME + 32];
-    snprintf(disp, sizeof(disp), "attachment; filename=\"%s\"",
-             base ? base + 1 : path);
+    strlcpy(disp, "attachment; filename=\"", sizeof(disp));
+    strlcat(disp, base ? base + 1 : path, sizeof(disp));
+    strlcat(disp, "\"", sizeof(disp));
     httpd_resp_set_hdr(req, "Content-Disposition", disp);
     size_t n;
     while ((n = fread(buf, 1, TF_CHUNK, f)) > 0) {
@@ -1850,4 +1853,9 @@ void muse_tf_set_active(bool active)
         tf_refresh_status();
         tf_scan_and_refresh();
     }
+}
+
+bool muse_tf_is_busy(void)
+{
+    return muse_tf_media_is_busy();
 }

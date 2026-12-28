@@ -86,6 +86,14 @@ CONFIG_MUSE_KOMARI_URL=""
 # can point it at a self-hosted server; stored in NVS).
 CONFIG_MUSE_XIAOZHI_PAGE=y
 
+# Internet radio page (yoRadio-style, 320x240 landscape): HTTP/HTTPS MP3 live
+# streams, ICY metadata, 20-band tricolor VU meter, TF custom playlists.
+CONFIG_MUSE_RADIO_PAGE=y
+CONFIG_MUSE_AGY_PAGE=y
+CONFIG_MUSE_AGY_URL=""
+CONFIG_MUSE_AGY_TOKEN=""
+CONFIG_LV_FONT_MONTSERRAT_12=y
+
 # Xiaozhi tasks run with PSRAM stacks: internal RAM on this board is
 # nearly exhausted by the stock firmware.
 CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
@@ -100,7 +108,9 @@ CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
 # DMA-only callers is unchanged.
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
-CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+# CONFIG_COMPILER_OPTIMIZATION_PERF is not set
 CONFIG_HOMEHUB_SETUP_TASKS_IN_PSRAM=y
 
 # Camera: GC0308 capture for photo notes, the camera.capture Home

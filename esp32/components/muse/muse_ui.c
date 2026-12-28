@@ -56,6 +56,12 @@
 #endif
 #if CONFIG_MUSE_LICHUANG_SD
 #include "muse_tf.h"
+#if CONFIG_MUSE_RADIO_PAGE
+#include "muse_radio.h"
+#endif
+#if CONFIG_MUSE_AGY_PAGE
+#include "muse_agy.h"
+#endif
 #endif
 #include "muse_link.h"
 #include "muse_mem.h"
@@ -166,6 +172,12 @@ static lv_obj_t *s_xiaozhi;
 #if CONFIG_MUSE_LICHUANG_SD
 static lv_obj_t *s_tf;
 #endif
+#if CONFIG_MUSE_RADIO_PAGE
+static lv_obj_t *s_radio;
+#endif
+#if CONFIG_MUSE_AGY_PAGE
+static lv_obj_t *s_agy;
+#endif
 
 static void update_tileview_swipe(void)
 {
@@ -188,6 +200,12 @@ static void tile_changed_cb(lv_event_t *e)
 #endif
 #if CONFIG_MUSE_LICHUANG_SD
     muse_tf_set_active(lv_tileview_get_tile_active(tv) == s_tf);
+#endif
+#if CONFIG_MUSE_RADIO_PAGE
+    muse_radio_set_active(lv_tileview_get_tile_active(tv) == s_radio);
+#endif
+#if CONFIG_MUSE_AGY_PAGE
+    muse_agy_set_active(lv_tileview_get_tile_active(tv) == s_agy);
 #endif
 #if CONFIG_MUSE_LATEST_REPLY
     muse_latest_reply_set_visible(lv_tileview_get_tile_active(tv) == muse_latest_reply_tile());
@@ -216,6 +234,10 @@ bool muse_ui_volume_swiping(void)
     return s_volume_swiping;
 }
 static lv_obj_t *s_settings;
+static lv_obj_t *s_first_tile; /* leftmost tile in s_tv for circular wrap */
+static lv_obj_t *s_wrap_start_tile;
+static int32_t s_wrap_sx;
+static int32_t s_wrap_sy;
 #if CONFIG_MUSE_HOME_PAGE
 static lv_obj_t *s_home;
 #endif
@@ -231,12 +253,12 @@ static lv_obj_t *s_komari;
 #else
 #define PAGE_DOTS_BASE 2
 #endif
-/* The TF tile (CONFIG_MUSE_LICHUANG_SD) adds one more page. */
-#if CONFIG_MUSE_LICHUANG_SD
-#define PAGE_DOTS (PAGE_DOTS_BASE + 1)
-#else
-#define PAGE_DOTS PAGE_DOTS_BASE
-#endif
+/* Extra tiles after the face: TF, Radio, Antigravity. */
+#define PAGE_DOTS_EXTRA (0 \
+    + (CONFIG_MUSE_LICHUANG_SD ? 1 : 0) \
+    + (CONFIG_MUSE_RADIO_PAGE ? 1 : 0) \
+    + (CONFIG_MUSE_AGY_PAGE ? 1 : 0))
+#define PAGE_DOTS (PAGE_DOTS_BASE + PAGE_DOTS_EXTRA)
 static lv_obj_t *s_dots[PAGE_DOTS];
 static lv_obj_t *s_wifi_icon;
 static lv_obj_t *s_ble_icon;
@@ -1566,24 +1588,27 @@ static void build_screen(void)
 #if CONFIG_MUSE_LATEST_REPLY
         muse_latest_reply_build(s_tv, caption_font_for);
         s_face = lv_tileview_add_tile(s_tv, 1, 0, LV_DIR_HOR);
+        int cur_col = 2;
 #elif CONFIG_MUSE_HOME_PAGE
-        s_home = lv_tileview_add_tile(s_tv, 0, 0, LV_DIR_RIGHT);
+        int cur_col = 0;
+        s_home = lv_tileview_add_tile(s_tv, cur_col++, 0, LV_DIR_RIGHT);
         muse_home_build(s_home);
 #if CONFIG_MUSE_KOMARI_PAGE
-        s_komari = lv_tileview_add_tile(s_tv, 1, 0, LV_DIR_HOR);
+        s_komari = lv_tileview_add_tile(s_tv, cur_col++, 0, LV_DIR_HOR);
         muse_komari_build(s_komari);
+#endif
+#if CONFIG_MUSE_AGY_PAGE
+        s_agy = lv_tileview_add_tile(s_tv, cur_col++, 0, LV_DIR_HOR);
+        muse_agy_build(s_agy);
+#endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
-        s_xiaozhi = lv_tileview_add_tile(s_tv, 2, 0, LV_DIR_HOR);
+        s_xiaozhi = lv_tileview_add_tile(s_tv, cur_col++, 0, LV_DIR_HOR);
         muse_xiaozhi_build(s_xiaozhi);
-        s_face = lv_tileview_add_tile(s_tv, 3, 0, LV_DIR_HOR);
-#else
-        s_face = lv_tileview_add_tile(s_tv, 2, 0, LV_DIR_HOR);
 #endif
+        s_face = lv_tileview_add_tile(s_tv, cur_col++, 0, LV_DIR_HOR);
 #else
-        s_face = lv_tileview_add_tile(s_tv, 1, 0, LV_DIR_HOR);
-#endif
-#else
-        s_face = lv_tileview_add_tile(s_tv, 0, 0, LV_DIR_RIGHT);
+        int cur_col = 0;
+        s_face = lv_tileview_add_tile(s_tv, cur_col++, 0, LV_DIR_RIGHT);
 #endif
         /* It never scrolls, but LVGL would size its scrollbars from all its
          * children every time it draws any part of it. */
@@ -1592,31 +1617,16 @@ static void build_screen(void)
          * shows as a different-coloured square around the character. */
         muse_theme_set_style_bg_color(s_face, lv_color_black(), 0);
         lv_obj_set_style_bg_opa(s_face, LV_OPA_COVER, 0);
-        /* Column right after the face tile: the TF tile goes there
-         * (CONFIG_MUSE_LICHUANG_SD), and settings one further right. */
-#if CONFIG_MUSE_XIAOZHI_PAGE
-#define TF_COL 4
-#elif CONFIG_MUSE_KOMARI_PAGE
-#define TF_COL 3
-#elif CONFIG_MUSE_LATEST_REPLY
-#define TF_COL 2
-#elif CONFIG_MUSE_HOME_PAGE
-#define TF_COL 2
-#else
-#define TF_COL 1
-#endif
 #if CONFIG_MUSE_LICHUANG_SD
-        s_tf = lv_tileview_add_tile(s_tv, TF_COL, 0, LV_DIR_HOR);
+        s_tf = lv_tileview_add_tile(s_tv, cur_col++, 0, LV_DIR_HOR);
         muse_tf_build(s_tf);
 #endif
-        s_settings = lv_tileview_add_tile(s_tv,
-#if CONFIG_MUSE_LICHUANG_SD
-            TF_COL + 1,
-#else
-            TF_COL,
+#if CONFIG_MUSE_RADIO_PAGE
+        s_radio = lv_tileview_add_tile(s_tv, cur_col++, 0, LV_DIR_HOR);
+        muse_radio_build(s_radio);
 #endif
-            0, LV_DIR_LEFT);
-#undef TF_COL
+        s_settings = lv_tileview_add_tile(s_tv, cur_col, 0, LV_DIR_LEFT);
+        s_first_tile = lv_obj_get_child(s_tv, 0);
 #if CONFIG_MUSE_HOME_PAGE
         lv_tileview_set_tile(s_tv, s_home, LV_ANIM_OFF);
 #else
@@ -1932,12 +1942,52 @@ static void on_camera_hint_clicked(lv_event_t *e)
 
 static void on_any_press(lv_event_t *e)
 {
-    (void)e;
+    lv_indev_t *indev = (lv_indev_t *)lv_event_get_target(e);
+    if (s_tv && s_first_tile && s_settings && indev && s_swipe_enabled) {
+        lv_obj_t *act = lv_tileview_get_tile_active(s_tv);
+        if (act == s_first_tile || act == s_settings) {
+            lv_point_t wp;
+            lv_indev_get_point(indev, &wp);
+            s_wrap_start_tile = act;
+            s_wrap_sx = wp.x;
+            s_wrap_sy = wp.y;
+        } else {
+            s_wrap_start_tile = NULL;
+        }
+    } else {
+        s_wrap_start_tile = NULL;
+    }
     if (muse_board->touch_talk && muse_link_state() == MUSE_LINK_CONFIRM) {
         muse_input_touch_talk(true);
         muse_input_touch_talk(false);
     }
     muse_state_poke();
+}
+
+static void on_any_release(lv_event_t *e)
+{
+    lv_indev_t *indev = (lv_indev_t *)lv_event_get_target(e);
+    /* Circular horizontal swipe wrap at the first (Home) and last (Settings) tiles. */
+    if (s_tv && s_first_tile && s_settings && indev &&
+        s_swipe_enabled && !s_touch_talk_down && !s_volume_swiping &&
+        s_wrap_start_tile && s_wrap_start_tile == lv_tileview_get_tile_active(s_tv)) {
+        lv_point_t wp;
+        lv_indev_get_point(indev, &wp);
+        int dx = (int)wp.x - (int)s_wrap_sx;
+        int dy = (int)wp.y - (int)s_wrap_sy;
+        int adx = dx < 0 ? -dx : dx;
+        int ady = dy < 0 ? -dy : dy;
+        if (adx >= 56 && adx > ady * 2) {
+            if (dx < 0 && s_wrap_start_tile == s_settings) {
+                lv_tileview_set_tile(s_tv, s_first_tile, LV_ANIM_OFF);
+                lv_obj_send_event(s_tv, LV_EVENT_VALUE_CHANGED, NULL);
+            } else if (dx > 0 && s_wrap_start_tile == s_first_tile) {
+                lv_tileview_set_tile(s_tv, s_settings, LV_ANIM_OFF);
+                lv_obj_send_event(s_tv, LV_EVENT_VALUE_CHANGED, NULL);
+            }
+        }
+    }
+    s_wrap_start_tile = NULL;
 }
 
 static lv_obj_t *make_control_icon(lv_obj_t *scr, const muse_button_hint_t *pos,
@@ -2130,6 +2180,7 @@ static void build_overlays(void)
 
     if (s_indev) {
         lv_indev_add_event_cb(s_indev, on_any_press, LV_EVENT_PRESSED, NULL);
+        lv_indev_add_event_cb(s_indev, on_any_release, LV_EVENT_RELEASED, NULL);
     }
 }
 
@@ -2230,27 +2281,48 @@ static void update_chrome(float now)
         bool subpage = muse_settings_ui_in_subpage();
         s_swipe_enabled = !page || !subpage;
         update_tileview_swipe();
-        bool hide_dots = page && subpage;
-#if CONFIG_MUSE_LATEST_REPLY
-        int selected = page ? 2 : lv_tileview_get_tile_active(s_tv) == s_face ? 1 : 0;
-#elif CONFIG_MUSE_HOME_PAGE
-#if CONFIG_MUSE_XIAOZHI_PAGE
+        lv_obj_t *act_tile = lv_tileview_get_tile_active(s_tv);
+        bool on_radio = false, on_agy = false, on_tf_busy = false;
+#if CONFIG_MUSE_RADIO_PAGE
+        on_radio = (act_tile == s_radio);
+#endif
+#if CONFIG_MUSE_AGY_PAGE
+        on_agy = (act_tile == s_agy);
+#endif
 #if CONFIG_MUSE_LICHUANG_SD
-        int selected = page ? 5 : lv_tileview_get_tile_active(s_tv) == s_face ? 3 :
-                       lv_tileview_get_tile_active(s_tv) == s_tf ? 4 :
-                       lv_tileview_get_tile_active(s_tv) == s_xiaozhi ? 2 :
-                       lv_tileview_get_tile_active(s_tv) == s_komari ? 1 : 0;
-#else
-        int selected = page ? 4 : lv_tileview_get_tile_active(s_tv) == s_face ? 3 :
-                       lv_tileview_get_tile_active(s_tv) == s_xiaozhi ? 2 :
-                       lv_tileview_get_tile_active(s_tv) == s_komari ? 1 : 0;
+        on_tf_busy = (act_tile == s_tf && muse_tf_is_busy());
 #endif
-#elif CONFIG_MUSE_KOMARI_PAGE
-        int selected = page ? 3 : lv_tileview_get_tile_active(s_tv) == s_face ? 2 :
-                       lv_tileview_get_tile_active(s_tv) == s_komari ? 1 : 0;
-#else
-        int selected = page ? 2 : lv_tileview_get_tile_active(s_tv) == s_face ? 1 : 0;
+        bool hide_dots = (page && subpage) || on_radio || on_agy || on_tf_busy;
+#if CONFIG_MUSE_LATEST_REPLY
+        int selected = page ? 2 : act_tile == s_face ? 1 : 0;
+#elif CONFIG_MUSE_HOME_PAGE
+        int selected = 0;
+        int idx = 0;
+        if (act_tile == s_home) selected = idx;
+        idx++;
+#if CONFIG_MUSE_KOMARI_PAGE
+        if (act_tile == s_komari) selected = idx;
+        idx++;
 #endif
+#if CONFIG_MUSE_AGY_PAGE
+        if (act_tile == s_agy) selected = idx;
+        idx++;
+#endif
+#if CONFIG_MUSE_XIAOZHI_PAGE
+        if (act_tile == s_xiaozhi) selected = idx;
+        idx++;
+#endif
+        if (act_tile == s_face) selected = idx;
+        idx++;
+#if CONFIG_MUSE_LICHUANG_SD
+        if (act_tile == s_tf) selected = idx;
+        idx++;
+#endif
+#if CONFIG_MUSE_RADIO_PAGE
+        if (act_tile == s_radio) selected = idx;
+        idx++;
+#endif
+        if (page) selected = idx;
 #else
         int selected = page;
 #endif

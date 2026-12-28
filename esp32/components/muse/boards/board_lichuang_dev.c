@@ -38,8 +38,9 @@
  *   knob to turn.
  * - The ES7210's MIC3 input is the speaker reference xiaozhi uses for
  *   AEC; it is not selected here, Muse takes MIC1 (mic_slot 0).
- * - read_power is NULL for now: the SY6302 gauge on the I2C bus is a
- *   follow-up, so Settings shows no battery yet.
+ * - read_power queries the SY6302 fuel gauge (0x55) using remaining/full
+ *   capacity (0x36 / 0x08), since 0x0E is actually a status byte whose
+ *   bit 5 (0x20) clears while charging (0x60=96 -> 0x40=64).
  * - power_off returns ESP_ERR_NOT_SUPPORTED: the board's power key is
  *   a hardware latch (AK8052), no software power-off is verified.
  */
@@ -101,11 +102,19 @@ static const char *TAG = "board";
 #define PCA9557_PA_EN 1
 #define PCA9557_CAM_PWR 2
 
+#define SY6302_ADDR 0x55      /* fuel gauge on battery-equipped revisions */
+#define SY6302_REG_BASE 0x00
+#define SY6302_REG_REM  0x36  /* remaining capacity, 16-bit LE, 0.1 mAh */
+#define SY6302_READ_LEN 16    /* 0x00..0x0F (voltage, current, FCC, status) */
+#define SY6302_CHG_MA   25
+
 #define TALK_GPIO GPIO_NUM_0  /* BOOT button */
 
 static i2c_master_bus_handle_t s_i2c;
 static i2c_master_dev_handle_t s_touch_dev;
 static i2c_master_dev_handle_t s_pca_dev;
+static i2c_master_dev_handle_t s_gauge_dev;
+static bool s_gauge_logged;
 static esp_lcd_panel_handle_t s_panel;
 static muse_gpio_button_t s_talk;
 /* PCA9557 output shadow, byte-identical to xiaozhi's Pca9557 ctor
@@ -162,6 +171,16 @@ static esp_err_t init(void)
         .scl_speed_hz = 100000,
     };
     ESP_RETURN_ON_ERROR(i2c_master_bus_add_device(s_i2c, &touch_cfg, &s_touch_dev), TAG, "touch i2c");
+
+    /* SY6302 fuel gauge (optional: older board revisions omit it). */
+    const i2c_device_config_t gauge_cfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = SY6302_ADDR,
+        .scl_speed_hz = 100000,
+    };
+    if (i2c_master_bus_add_device(s_i2c, &gauge_cfg, &s_gauge_dev) != ESP_OK) {
+        s_gauge_dev = NULL;
+    }
 
     return muse_gpio_button_init(&s_talk, TALK_GPIO);
 }
@@ -382,6 +401,41 @@ static unsigned poll_buttons(void)
     return muse_gpio_button_poll(&s_talk);
 }
 
+static esp_err_t read_power(muse_power_t *out)
+{
+    if (!out || !s_gauge_dev) return ESP_ERR_NOT_FOUND;
+    uint8_t reg = SY6302_REG_BASE;
+    uint8_t d[SY6302_READ_LEN];
+    esp_err_t err = i2c_master_transmit_receive(s_gauge_dev, &reg, 1, d, sizeof(d), 50);
+    if (err != ESP_OK) return err;
+
+    uint8_t r36 = SY6302_REG_REM;
+    uint8_t remb[2];
+    err = i2c_master_transmit_receive(s_gauge_dev, &r36, 1, remb, sizeof(remb), 50);
+    if (err != ESP_OK) return err;
+
+    int mv = (int16_t)(d[0x00] | (d[0x01] << 8));
+    int ma = (int16_t)(d[0x04] | (d[0x05] << 8));
+    uint32_t fcc = (uint16_t)(d[0x08] | (d[0x09] << 8));
+    uint32_t rem = (uint16_t)(remb[0] | (remb[1] << 8));
+    if (mv < 2000 || mv > 5000 || fcc == 0 || fcc >= 65000 || rem > fcc + fcc / 20) {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    int soc = (int)((rem * 100u + fcc / 2u) / fcc);
+    if (soc > 100) soc = 100;
+
+    if (!s_gauge_logged) {
+        s_gauge_logged = true;
+        ESP_LOGI(TAG, "SY6302: %d mV, %d mA, rem=%lu/%lu (soc=%d%%, 0x0E=0x%02x)",
+                 mv, ma, (unsigned long)rem, (unsigned long)fcc, soc, d[0x0E]);
+    }
+    out->battery_pct = soc;
+    out->battery_mv = mv;
+    out->charging = (ma > SY6302_CHG_MA);
+    out->usb = (ma >= -SY6302_CHG_MA);
+    return ESP_OK;
+}
+
 static esp_err_t power_off(void)
 {
     /* The power key is a hardware latch through the AK8052 power chip;
@@ -410,6 +464,7 @@ static const muse_board_t s_board = {
     .audio_power = audio_power,
     .mic_slot = 0,              /* MIC1; MIC2 is the second mic, MIC3 the unused reference */
     .poll_buttons = poll_buttons,
+    .read_power = read_power,
     .power_off = power_off,
 };
 
