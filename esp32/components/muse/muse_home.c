@@ -599,6 +599,8 @@ static void update_weather(void)
         snprintf(buf, sizeof buf, "空气 %s", band);
         set_cjk(s_aqi_lbl, buf, &lv_font_montserrat_12);
         lv_obj_remove_flag(s_aqi_chip, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_update_layout(s_aqi_chip);
+        lv_obj_align(s_aqi_chip, LV_ALIGN_TOP_RIGHT, -12, 10);
     } else {
         lv_obj_add_flag(s_aqi_chip, LV_OBJ_FLAG_HIDDEN);
     }
@@ -984,17 +986,25 @@ void muse_home_build(lv_obj_t *tile)
     set_cjk(s_hum_lbl, "湿度 --", &lv_font_montserrat_12);
     lv_obj_align(s_hum_lbl, LV_ALIGN_BOTTOM_RIGHT, -12, -10);
 
-    s_aqi_chip = mk_panel(main_panel, 222, 11, 72, 22, 0x123322);
-    lv_obj_set_style_radius(s_aqi_chip, 11, 0);
+    s_aqi_chip = mk_panel(main_panel, 0, 10, 0, 24, 0x123322);
+    lv_obj_set_size(s_aqi_chip, LV_SIZE_CONTENT, 24);
+    lv_obj_set_style_radius(s_aqi_chip, 12, 0);
     lv_obj_set_style_border_color(s_aqi_chip, lv_color_hex(0x3fb950), 0);
     lv_obj_set_style_border_width(s_aqi_chip, 1, 0);
-    s_aqi_dot = mk_panel(s_aqi_chip, 8, 7, 6, 6, 0x3fb950);
+    lv_obj_set_style_pad_left(s_aqi_chip, 9, 0);
+    lv_obj_set_style_pad_right(s_aqi_chip, 10, 0);
+    lv_obj_set_style_pad_top(s_aqi_chip, 0, 0);
+    lv_obj_set_style_pad_bottom(s_aqi_chip, 0, 0);
+    lv_obj_set_style_pad_column(s_aqi_chip, 5, 0);
+    lv_obj_set_flex_flow(s_aqi_chip, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_aqi_chip, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    s_aqi_dot = mk_panel(s_aqi_chip, 0, 0, 6, 6, 0x3fb950);
     lv_obj_set_style_radius(s_aqi_dot, LV_RADIUS_CIRCLE, 0);
-    lv_obj_align(s_aqi_dot, LV_ALIGN_LEFT_MID, 8, 0);
     s_aqi_lbl = lv_label_create(s_aqi_chip);
     lv_obj_set_style_text_font(s_aqi_lbl, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(s_aqi_lbl, lv_color_hex(0x3fb950), 0);
-    lv_obj_align(s_aqi_lbl, LV_ALIGN_CENTER, 5, 0);
+    lv_obj_align(s_aqi_chip, LV_ALIGN_TOP_RIGHT, -12, 10);
     lv_obj_add_flag(s_aqi_chip, LV_OBJ_FLAG_HIDDEN);
 
     /* Forecast row (Option A, 6 compact rows x 5 future days, no today). */
