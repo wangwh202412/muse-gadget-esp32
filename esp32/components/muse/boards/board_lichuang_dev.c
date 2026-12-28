@@ -445,15 +445,24 @@ static esp_err_t read_power(muse_power_t *out)
     int soc = (int)((rem * 100u + fcc / 2u) / fcc);
     if (soc > 100) soc = 100;
 
-    if (!s_gauge_logged) {
+    /* SY6302 0x0E bit 5 (0x20) clears to 0 while charging (0x60 -> 0x40),
+     * even during brief negative boot-surge current readings (-297 mA). */
+    bool status_chg = ((d[0x0E] & 0x20) == 0);
+    bool charging = status_chg || (ma > SY6302_CHG_MA);
+    bool usb = charging || (ma >= -SY6302_CHG_MA);
+
+    static int s_last_state = -1;
+    int state = (usb ? 2 : 0) | (charging ? 1 : 0);
+    if (!s_gauge_logged || state != s_last_state) {
         s_gauge_logged = true;
-        ESP_LOGI(TAG, "SY6302: %d mV, %d mA, rem=%lu/%lu (soc=%d%%, 0x0E=0x%02x)",
-                 mv, ma, (unsigned long)rem, (unsigned long)fcc, soc, d[0x0E]);
+        s_last_state = state;
+        ESP_LOGI(TAG, "SY6302: %d mV, %d mA, rem=%lu/%lu (soc=%d%%, 0x0E=0x%02x, usb=%d chg=%d)",
+                 mv, ma, (unsigned long)rem, (unsigned long)fcc, soc, d[0x0E], usb, charging);
     }
     out->battery_pct = soc;
     out->battery_mv = mv;
-    out->charging = (ma > SY6302_CHG_MA);
-    out->usb = (ma >= -SY6302_CHG_MA);
+    out->charging = charging;
+    out->usb = usb;
     return ESP_OK;
 }
 
