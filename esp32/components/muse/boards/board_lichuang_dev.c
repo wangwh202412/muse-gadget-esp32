@@ -38,9 +38,10 @@
  *   knob to turn.
  * - The ES7210's MIC3 input is the speaker reference xiaozhi uses for
  *   AEC; it is not selected here, Muse takes MIC1 (mic_slot 0).
- * - read_power queries the SY6302 fuel gauge (0x55) using remaining/full
- *   capacity (0x36 / 0x08), since 0x0E is actually a status byte whose
- *   bit 5 (0x20) clears while charging (0x60=96 -> 0x40=64).
+ * - read_power queries the SY6302 fuel gauge (0x55) using its filtered
+ *   OCV register (0x3C..0x3D, fallback 0x00..0x01) mapped through a 1S
+ *   Li-ion curve, because 0x0E is a status byte (bit 5 clears to 0
+ *   while charging) and 0x08..0x09 drifts upward with charging voltage.
  * - power_off returns ESP_ERR_NOT_SUPPORTED: the board's power key is
  *   a hardware latch (AK8052), no software power-off is verified.
  */
@@ -104,9 +105,9 @@ static const char *TAG = "board";
 
 #define SY6302_ADDR 0x55      /* fuel gauge on battery-equipped revisions */
 #define SY6302_REG_BASE 0x00
-#define SY6302_REG_REM  0x36  /* remaining capacity, 16-bit LE, 0.1 mAh */
-#define SY6302_READ_LEN 16    /* 0x00..0x0F (voltage, current, FCC, status) */
-#define SY6302_CHG_MA   25
+#define SY6302_REG_OCV  0x3C  /* filtered / OCV cell voltage, 16-bit LE, mV */
+#define SY6302_READ_LEN 16    /* 0x00..0x0F (voltage, current, status) */
+#define SY6302_IDLE_MA  25
 
 #define TALK_GPIO GPIO_NUM_0  /* BOOT button */
 
@@ -401,6 +402,27 @@ static unsigned poll_buttons(void)
     return muse_gpio_button_poll(&s_talk);
 }
 
+static int liion_ocv_pct(int mv)
+{
+    static const struct { int mv; int pct; } k_curve[] = {
+        { 4200, 100 }, { 4150, 95 }, { 4100, 90 }, { 4020, 80 },
+        { 3950,  70 }, { 3870, 60 }, { 3820, 50 }, { 3790, 40 },
+        { 3750,  30 }, { 3700, 20 }, { 3600, 10 }, { 3450,  5 },
+        { 3300,   0 },
+    };
+    const int n = (int)(sizeof(k_curve) / sizeof(k_curve[0]));
+    if (mv >= k_curve[0].mv) return 100;
+    if (mv <= k_curve[n - 1].mv) return 0;
+    for (int i = 0; i < n - 1; i++) {
+        if (mv >= k_curve[i + 1].mv) {
+            int dm = k_curve[i].mv - k_curve[i + 1].mv;
+            int dp = k_curve[i].pct - k_curve[i + 1].pct;
+            return k_curve[i + 1].pct + ((mv - k_curve[i + 1].mv) * dp + dm / 2) / dm;
+        }
+    }
+    return 0;
+}
+
 static esp_err_t read_power(muse_power_t *out)
 {
     if (!out || !s_gauge_dev) return ESP_ERR_NOT_FOUND;
@@ -417,50 +439,44 @@ static esp_err_t read_power(muse_power_t *out)
         return err;
     }
 
-    uint8_t r36 = SY6302_REG_REM;
-    uint8_t remb[2];
-    err = i2c_master_transmit_receive(s_gauge_dev, &r36, 1, remb, sizeof(remb), 100);
-    if (err != ESP_OK) {
-        if (!s_last_err_log || (now - s_last_err_log) >= pdMS_TO_TICKS(10000)) {
-            s_last_err_log = now;
-            ESP_LOGW(TAG, "SY6302 read 0x36 failed: %s", esp_err_to_name(err));
-        }
-        return err;
+    int mv_term = (int16_t)(d[0x00] | (d[0x01] << 8));
+    int ma = (int16_t)(d[0x04] | (d[0x05] << 8));
+    int mv_ocv = 0;
+    uint8_t rocv = SY6302_REG_OCV;
+    uint8_t ocvb[2];
+    if (i2c_master_transmit_receive(s_gauge_dev, &rocv, 1, ocvb, sizeof(ocvb), 100) == ESP_OK) {
+        mv_ocv = (int16_t)(ocvb[0] | (ocvb[1] << 8));
     }
 
-    int mv = (int16_t)(d[0x00] | (d[0x01] << 8));
-    int ma = (int16_t)(d[0x04] | (d[0x05] << 8));
-    uint32_t fcc = (uint16_t)(d[0x08] | (d[0x09] << 8));
-    uint32_t rem = (uint16_t)(remb[0] | (remb[1] << 8));
-    /* Allow rem slightly above FCC while the gauge re-learns full charge
-     * after charging/reset; clamp SOC to 100% instead of hiding battery. */
-    if (mv < 2000 || mv > 5000 || fcc < 500 || fcc >= 65000 || rem > fcc * 2u) {
+    /* Prefer filtered OCV (0x3C..0x3D) when sane so CV charging does not
+     * pin the percentage artificially at 100% or sag under load. */
+    int mv_soc = (mv_ocv >= 2500 && mv_ocv <= 4500) ? mv_ocv : mv_term;
+    if (mv_soc < 2000 || mv_soc > 5000) {
         if (!s_last_err_log || (now - s_last_err_log) >= pdMS_TO_TICKS(10000)) {
             s_last_err_log = now;
-            ESP_LOGW(TAG, "SY6302 invalid: mv=%d ma=%d rem=%lu fcc=%lu 0x0E=0x%02x",
-                     mv, ma, (unsigned long)rem, (unsigned long)fcc, d[0x0E]);
+            ESP_LOGW(TAG, "SY6302 invalid voltage: term=%d ocv=%d 0x0E=0x%02x",
+                     mv_term, mv_ocv, d[0x0E]);
         }
         return ESP_ERR_INVALID_RESPONSE;
     }
-    int soc = (int)((rem * 100u + fcc / 2u) / fcc);
-    if (soc > 100) soc = 100;
+    int soc = liion_ocv_pct(mv_soc);
 
     /* SY6302 0x0E bit 5 (0x20) clears to 0 while charging (0x60 -> 0x40),
-     * even during brief negative boot-surge current readings (-297 mA). */
+     * which stays reliable even when the 0x04 current register drifts. */
     bool status_chg = ((d[0x0E] & 0x20) == 0);
-    bool charging = status_chg || (ma > SY6302_CHG_MA);
-    bool usb = charging || (ma >= -SY6302_CHG_MA);
+    bool charging = status_chg;
+    bool usb = status_chg || (ma >= -SY6302_IDLE_MA && ma <= SY6302_IDLE_MA);
 
     static int s_last_state = -1;
     int state = (usb ? 2 : 0) | (charging ? 1 : 0);
     if (!s_gauge_logged || state != s_last_state) {
         s_gauge_logged = true;
         s_last_state = state;
-        ESP_LOGI(TAG, "SY6302: %d mV, %d mA, rem=%lu/%lu (soc=%d%%, 0x0E=0x%02x, usb=%d chg=%d)",
-                 mv, ma, (unsigned long)rem, (unsigned long)fcc, soc, d[0x0E], usb, charging);
+        ESP_LOGI(TAG, "SY6302: term=%d mV ocv=%d mV soc=%d%% (0x0E=0x%02x, ma=%d, usb=%d chg=%d)",
+                 mv_term, mv_ocv, soc, d[0x0E], ma, usb, charging);
     }
     out->battery_pct = soc;
-    out->battery_mv = mv;
+    out->battery_mv = mv_soc;
     out->charging = charging;
     out->usb = usb;
     return ESP_OK;
