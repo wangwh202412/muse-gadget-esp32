@@ -43,6 +43,7 @@
 #include <string.h>
 
 #include "cJSON.h"
+#include "esp_attr.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -119,8 +120,8 @@ static char s_mac[18];
  * The camera tool POSTs the JPEG there and returns the model's text
  * answer — the server only reads content[0].text from a tool result,
  * so a base64 image in the result would never be seen. */
-static char s_vision_url[256];
-static char s_vision_token[256];
+EXT_RAM_BSS_ATTR static char s_vision_url[256];
+EXT_RAM_BSS_ATTR static char s_vision_token[256];
 
 static void load_settings(void)
 {
@@ -182,8 +183,8 @@ static volatile bool s_speaking;      /* server TTS in flight */
 static volatile bool s_session_on;    /* capture/player may run */
 static char s_status_err[64];         /* last error detail */
 static char s_act_code[16];           /* activation code, if any */
-static char s_stt_text[256];
-static char s_reply_text[512];
+EXT_RAM_BSS_ATTR static char s_stt_text[256];
+EXT_RAM_BSS_ATTR static char s_reply_text[512];
 static char s_session_id[48];
 
 static QueueHandle_t s_cmdq;
@@ -263,10 +264,10 @@ static lv_obj_t *mk_label(lv_obj_t *parent, const lv_font_t *font,
     return l;
 }
 
-static char s_shown_status[64];
-static char s_shown_stt[300];
-static char s_shown_reply[600];
-static char s_shown_hint[64];
+EXT_RAM_BSS_ATTR static char s_shown_status[64];
+EXT_RAM_BSS_ATTR static char s_shown_stt[300];
+EXT_RAM_BSS_ATTR static char s_shown_reply[600];
+EXT_RAM_BSS_ATTR static char s_shown_hint[64];
 
 static void render(void)
 {
@@ -295,7 +296,7 @@ static void render(void)
         buf[0] = '\0';
     }
     if (strcmp(s_shown_stt, buf)) {
-        snprintf(s_shown_stt, sizeof s_shown_stt, "%s", buf);
+        strlcpy(s_shown_stt, buf, sizeof s_shown_stt);
         set_cjk(s_stt_lbl, buf, &lv_font_montserrat_14);
     }
     if (s_state == X_ACTIVATION && s_act_code[0]) {
@@ -378,8 +379,8 @@ static esp_err_t http_event(esp_http_client_event_t *e)
     return ESP_OK;
 }
 
-static char s_ws_url[256];
-static char s_ws_token[256];
+EXT_RAM_BSS_ATTR static char s_ws_url[256];
+EXT_RAM_BSS_ATTR static char s_ws_token[256];
 
 /* One OTA round. Returns 1 when a websocket endpoint came back, 0 when
  * the answer was an activation challenge, -1 on failure (s_status_err
@@ -1096,8 +1097,8 @@ static void ws_close(void)
 
 /* The transport keeps pointers to the path and headers, so both live
  * in static storage. */
-static char s_ws_path[192];
-static char s_ws_headers[640];
+EXT_RAM_BSS_ATTR static char s_ws_path[192];
+EXT_RAM_BSS_ATTR static char s_ws_headers[640];
 
 static bool ws_open(void)
 {
