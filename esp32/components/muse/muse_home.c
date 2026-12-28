@@ -52,6 +52,7 @@
 #include "muse_ble.h"
 #include "muse_lang.h"
 #include "muse_settings.h"
+#include "muse_state.h"
 #include "muse_status_icons.h"
 #include "muse_voice.h"
 #include "muse_wifi.h"
@@ -141,6 +142,10 @@ static lv_obj_t *mk_label(lv_obj_t *parent, const lv_font_t *font,
  * mount state (CONFIG_MUSE_LICHUANG_SD): lit while a card is mounted,
  * faint otherwise. */
 static lv_obj_t *s_stat[STAT_N];   /* [0] wifi [1] ble [2] speaker [3] mic [4] camera [5] sd */
+static lv_obj_t *s_batt_box;
+static lv_obj_t *s_batt_tip;
+static lv_obj_t *s_batt_fill;
+static lv_obj_t *s_batt_lbl;
 
 /* Right-align the icon row against the clock, squeezing the pitch if
  * the city name runs long. SZPI's status bar (28 px, everything
@@ -192,6 +197,33 @@ static void update_status_icons(void)
     lv_image_set_src(s_stat[5], lichuang_sd_mounted() ? &stat_sd_lit
                                                       : &stat_sd_faint);
 #endif
+    if (s_batt_lbl && s_batt_fill && s_batt_box && s_batt_tip) {
+        muse_power_t p = muse_state_power();
+        if (p.battery_pct >= 0) {
+            char bbuf[16];
+            snprintf(bbuf, sizeof(bbuf), p.charging ? "+%d%%" : "%d%%", p.battery_pct);
+            lv_label_set_text(s_batt_lbl, bbuf);
+            lv_obj_align(s_batt_lbl, LV_ALIGN_TOP_RIGHT, -12, 39);
+            lv_obj_align_to(s_batt_box, s_batt_lbl, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+            lv_obj_align_to(s_batt_tip, s_batt_box, LV_ALIGN_OUT_RIGHT_MID, 0, 0);
+            uint32_t col = p.charging ? 0x28e19b :
+                           (p.battery_pct <= 20 ? 0xf05868 :
+                            (p.battery_pct <= 40 ? 0xf0a840 : 0x38d36c));
+            int fw = (14 * p.battery_pct + 50) / 100;
+            if (fw < 2) fw = 2;
+            if (fw > 14) fw = 14;
+            lv_obj_set_width(s_batt_fill, fw);
+            lv_obj_set_style_bg_color(s_batt_fill, lv_color_hex(col), 0);
+            lv_obj_set_style_text_color(s_batt_lbl, lv_color_hex(p.charging ? 0x28e19b : 0xb8cde0), 0);
+            lv_obj_remove_flag(s_batt_box, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(s_batt_tip, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(s_batt_lbl, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(s_batt_box, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(s_batt_tip, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(s_batt_lbl, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
 }
 
 /* Montserrat has no CJK glyphs, so a plain label font draws Chinese as
@@ -753,6 +785,38 @@ void muse_home_build(lv_obj_t *tile)
     lv_image_set_src(s_stat[4], &stat_cam_faint);
     lv_image_set_src(s_stat[5], &stat_sd_faint);
     layout_status_icons();
+
+    /* Compact battery icon + percentage under the clock (row 2 right). */
+    s_batt_lbl = mk_label(tile, &lv_font_montserrat_12, 0xb8cde0, 0, 39);
+    lv_label_set_text(s_batt_lbl, "--%");
+    lv_obj_align(s_batt_lbl, LV_ALIGN_TOP_RIGHT, -12, 39);
+
+    s_batt_box = lv_obj_create(tile);
+    lv_obj_remove_style_all(s_batt_box);
+    lv_obj_set_size(s_batt_box, 18, 10);
+    lv_obj_set_style_border_color(s_batt_box, lv_color_hex(0x7c96b2), 0);
+    lv_obj_set_style_border_width(s_batt_box, 1, 0);
+    lv_obj_set_style_radius(s_batt_box, 2, 0);
+    lv_obj_remove_flag(s_batt_box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align_to(s_batt_box, s_batt_lbl, LV_ALIGN_OUT_LEFT_MID, -6, 0);
+
+    s_batt_tip = lv_obj_create(tile);
+    lv_obj_remove_style_all(s_batt_tip);
+    lv_obj_set_size(s_batt_tip, 2, 4);
+    lv_obj_set_style_bg_color(s_batt_tip, lv_color_hex(0x7c96b2), 0);
+    lv_obj_set_style_bg_opa(s_batt_tip, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(s_batt_tip, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align_to(s_batt_tip, s_batt_box, LV_ALIGN_OUT_RIGHT_MID, 0, 0);
+
+    s_batt_fill = lv_obj_create(s_batt_box);
+    lv_obj_remove_style_all(s_batt_fill);
+    lv_obj_set_size(s_batt_fill, 10, 6);
+    lv_obj_set_pos(s_batt_fill, 2, 2);
+    lv_obj_set_style_bg_color(s_batt_fill, lv_color_hex(0x38d36c), 0);
+    lv_obj_set_style_bg_opa(s_batt_fill, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(s_batt_fill, 1, 0);
+    lv_obj_remove_flag(s_batt_fill, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
     update_status_icons();
 
     lv_obj_t *line = mk_panel(tile, 12, 58, 296, 1, COL_LINE);
