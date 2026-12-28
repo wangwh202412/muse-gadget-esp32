@@ -1854,3 +1854,8 @@ void muse_tf_set_active(bool active)
         tf_scan_and_refresh();
     }
 }
+
+bool muse_tf_is_busy(void)
+{
+    return muse_tf_media_is_busy();
+}

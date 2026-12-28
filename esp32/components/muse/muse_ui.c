@@ -2282,14 +2282,17 @@ static void update_chrome(float now)
         s_swipe_enabled = !page || !subpage;
         update_tileview_swipe();
         lv_obj_t *act_tile = lv_tileview_get_tile_active(s_tv);
-        bool on_radio = false, on_agy = false;
+        bool on_radio = false, on_agy = false, on_tf_busy = false;
 #if CONFIG_MUSE_RADIO_PAGE
         on_radio = (act_tile == s_radio);
 #endif
 #if CONFIG_MUSE_AGY_PAGE
         on_agy = (act_tile == s_agy);
 #endif
-        bool hide_dots = (page && subpage) || on_radio || on_agy;
+#if CONFIG_MUSE_LICHUANG_SD
+        on_tf_busy = (act_tile == s_tf && muse_tf_is_busy());
+#endif
+        bool hide_dots = (page && subpage) || on_radio || on_agy || on_tf_busy;
 #if CONFIG_MUSE_LATEST_REPLY
         int selected = page ? 2 : act_tile == s_face ? 1 : 0;
 #elif CONFIG_MUSE_HOME_PAGE

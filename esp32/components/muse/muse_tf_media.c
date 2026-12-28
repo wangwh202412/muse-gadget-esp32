@@ -43,12 +43,18 @@
 
 static const char *TAG = "muse_tf_media";
 
-#define COL_BG      0x0a141f
-#define COL_TEXT    0xffffff
-#define COL_DIM     0x9db4c0
-#define COL_PANEL   0x14304a
-#define COL_ACCENT  0x4da6ff
-#define COL_LINE    0x2a4a66
+#define COL_BG         0x0a141f
+#define COL_CARD       0x13263a
+#define COL_BORDER     0x233e58
+#define COL_TEXT       0xffffff
+#define COL_DIM        0x9db4c0
+#define COL_PANEL      0x14304a
+#define COL_ACCENT     0x4da6ff
+#define COL_CYAN       0x2dd4bf
+#define COL_LINE       0x2a4a66
+#define COL_RED_BG     0x3a1a20
+#define COL_RED_BORDER 0x692a32
+#define COL_RED_FG     0xf87171
 
 #define TF_DISP_W 320
 #define TF_DISP_H 240
@@ -81,24 +87,6 @@ static lv_obj_t *media_label(lv_obj_t *parent, const lv_font_t *font,
     lv_obj_set_pos(l, x, y);
     lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     return l;
-}
-
-/* A button with a centered label (CJK-capable font). */
-static lv_obj_t *media_button(lv_obj_t *parent, int x, int y, int w, int h,
-                              const char *text, const lv_font_t *font,
-                              uint32_t bg)
-{
-    lv_obj_t *b = lv_button_create(parent);
-    lv_obj_set_pos(b, x, y);
-    lv_obj_set_size(b, w, h);
-    lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
-    lv_obj_set_style_radius(b, 6, 0);
-    lv_obj_t *l = lv_label_create(b);
-    lv_obj_set_style_text_font(l, muse_tf_font(font), 0);
-    lv_obj_set_style_text_color(l, lv_color_hex(COL_TEXT), 0);
-    lv_label_set_text(l, text);
-    lv_obj_center(l);
-    return b;
 }
 
 /* ------------------------------------------------------------------ */
@@ -469,15 +457,23 @@ static int s_pl_idx;
 
 /* Player overlay (full tile, above the list). */
 static lv_obj_t *s_player;
-static lv_obj_t *s_pl_name;    /* song name, scrolling */
-static lv_obj_t *s_pl_sub;     /* track position + format */
-static lv_obj_t *s_pl_prog;    /* progress bar */
-static lv_obj_t *s_pl_el;      /* elapsed time */
-static lv_obj_t *s_pl_tot;     /* total time (estimate) */
-static lv_obj_t *s_pl_toggle;  /* play/pause button */
+static lv_obj_t *s_pl_pos;       /* "第 3 / 12 首" in top bar */
+static lv_obj_t *s_pl_hub;       /* vinyl disc center hub (tints on pause) */
+static lv_obj_t *s_pl_spin_ring; /* rotating accent arc on disc halo */
+static lv_obj_t *s_pl_sheen1;    /* rotating vinyl specular arc 1 */
+static lv_obj_t *s_pl_sheen2;    /* rotating vinyl specular arc 2 */
+static lv_timer_t *s_pl_spin_timer;
+static uint16_t s_pl_angle;
+static lv_obj_t *s_pl_name;      /* song name, scrolling */
+static lv_obj_t *s_pl_sub;       /* format metadata */
+static lv_obj_t *s_pl_prog;      /* progress bar */
+static lv_obj_t *s_pl_prog_knob; /* round indicator dot on progress bar */
+static lv_obj_t *s_pl_el;        /* elapsed time */
+static lv_obj_t *s_pl_tot;       /* total time (estimate) */
+static lv_obj_t *s_pl_toggle;    /* play/pause button */
 static lv_obj_t *s_pl_toggle_lbl;
-static lv_obj_t *s_pl_vol;     /* volume slider */
-static lv_obj_t *s_pl_vol_lbl; /* "音量 80%" */
+static lv_obj_t *s_pl_vol;       /* volume slider */
+static lv_obj_t *s_pl_vol_lbl;   /* "70%" */
 static bool s_vol_dragging;
 
 static bool mp3_start(const char *path, const char *name);
@@ -499,6 +495,52 @@ static void mp3_hide_bar(void)
     if (s_list) lv_obj_set_size(s_list, 304, 132);
 }
 
+static void player_update_toggle(void)
+{
+    if (s_pl_toggle_lbl) {
+        lv_label_set_text(s_pl_toggle_lbl,
+                          s_mp3_paused ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE);
+    }
+    if (s_pl_hub) {
+        lv_obj_set_style_bg_color(
+            s_pl_hub, lv_color_hex(s_mp3_paused ? 0x3a546e : COL_ACCENT), 0);
+    }
+    if (s_pl_spin_ring) {
+        lv_obj_set_style_arc_color(
+            s_pl_spin_ring, lv_color_hex(s_mp3_paused ? 0x3a546e : COL_CYAN),
+            LV_PART_INDICATOR);
+    }
+}
+
+static void player_spin_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (!s_active || !s_mp3_playing || s_mp3_paused || !s_player ||
+        lv_obj_has_flag(s_player, LV_OBJ_FLAG_HIDDEN)) {
+        return;
+    }
+    s_pl_angle = (uint16_t)((s_pl_angle + 6) % 360);
+    if (s_pl_sheen1) lv_arc_set_rotation(s_pl_sheen1, s_pl_angle);
+    if (s_pl_sheen2) lv_arc_set_rotation(s_pl_sheen2, (uint16_t)((s_pl_angle + 180) % 360));
+    if (s_pl_spin_ring) lv_arc_set_rotation(s_pl_spin_ring, s_pl_angle);
+}
+
+static void player_update_vol_label(int v)
+{
+    if (!s_pl_vol_lbl) return;
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%d%%", v);
+    lv_label_set_text(s_pl_vol_lbl, buf);
+}
+
+static void player_update_prog_knob(int pct)
+{
+    if (!s_pl_prog_knob) return;
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    lv_obj_set_pos(s_pl_prog_knob, 16 + pct * 288 / 100 - 5, 150);
+}
+
 static void player_show(void)
 {
     if (!s_player) return;
@@ -509,12 +551,28 @@ static void player_show(void)
     char disp[MP3_NAME_MAX];
     muse_tf_sanitize_name(disp, sizeof(disp), s_mp3_name);
     lv_label_set_text(s_pl_name, disp);
-    lv_label_set_text(s_pl_toggle_lbl, s_mp3_paused ? "播放" : "暂停");
+    if (s_pl_pos) {
+        char buf[48];
+        if (s_pl_count > 0) {
+            snprintf(buf, sizeof(buf), "第 %d / %d 首", s_pl_idx + 1, s_pl_count);
+        } else {
+            buf[0] = '\0';
+        }
+        lv_label_set_text(s_pl_pos, buf);
+    }
+    if (s_pl_prog) {
+        int pct = (s_mp3_total > 0)
+                      ? (int)((uint64_t)s_mp3_bytes * 100ULL / s_mp3_total)
+                      : 0;
+        if (pct > 100) pct = 100;
+        lv_bar_set_value(s_pl_prog, pct, LV_ANIM_OFF);
+        player_update_prog_knob(pct);
+    }
+    player_update_toggle();
     if (s_pl_vol) {
-        lv_slider_set_value(s_pl_vol, muse_settings_volume(), LV_ANIM_OFF);
-        char buf[16];
-        snprintf(buf, sizeof(buf), "音量 %d%%", muse_settings_volume());
-        lv_label_set_text(s_pl_vol_lbl, buf);
+        int v = muse_settings_volume();
+        lv_slider_set_value(s_pl_vol, v, LV_ANIM_OFF);
+        player_update_vol_label(v);
     }
 }
 
@@ -619,10 +677,12 @@ static void mp3_task(void *arg)
                 vTaskDelay(pdMS_TO_TICKS(100));
                 continue;
             }
-            /* Muse started talking: stop, don't mix with the reply. */
-            if (muse_state_mode(NULL) != MUSE_MODE_IDLE ||
+            /* Only actual Muse audio or an active microphone must preempt
+             * local playback. UI status can transiently be THINKING while
+             * the idle capture loop runs, which must not stop an MP3. */
+            if (muse_state_mode(NULL) == MUSE_MODE_SPEAKING ||
                 muse_voice_mic_live()) {
-                ESP_LOGI(TAG, "mp3 stopped: Muse voice active");
+                ESP_LOGI(TAG, "mp3 stopped: Muse audio/mic active");
                 break;
             }
             if (in_len < 4096 && !eof) {
@@ -766,7 +826,7 @@ static void on_player_toggle_click(lv_event_t *e)
     (void)e;
     if (!s_mp3_playing) return;
     s_mp3_paused = !s_mp3_paused;
-    lv_label_set_text(s_pl_toggle_lbl, s_mp3_paused ? "播放" : "暂停");
+    player_update_toggle();
 }
 
 static void on_player_prev_click(lv_event_t *e)
@@ -804,11 +864,7 @@ static void player_set_volume(int v)
     muse_settings_set_volume(v);
     muse_audio_set_volume(v);
     if (s_pl_vol) lv_slider_set_value(s_pl_vol, v, LV_ANIM_OFF);
-    if (s_pl_vol_lbl) {
-        char buf[16];
-        snprintf(buf, sizeof(buf), "音量 %d%%", v);
-        lv_label_set_text(s_pl_vol_lbl, buf);
-    }
+    player_update_vol_label(v);
 }
 
 static void on_vol_slider(lv_event_t *e)
@@ -902,15 +958,15 @@ static bool mp3_next(int delta)
 
 static bool mp3_start(const char *path, const char *name)
 {
-    /* Don't start over Muse's own audio. */
-    if (muse_state_mode(NULL) != MUSE_MODE_IDLE || muse_voice_mic_live())
+    /* Don't start over Muse's actual audio or microphone capture. */
+    if (muse_state_mode(NULL) == MUSE_MODE_SPEAKING || muse_voice_mic_live())
         return false;
     struct stat st;
     if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return false;
     /* Stop any current playback first, and wait for its task to leave
      * the codec: two writers to muse_audio_write must never overlap. */
     mp3_stop_task();
-    for (int i = 0; i < 20 && s_mp3_task; i++)
+    for (int i = 0; i < 100 && s_mp3_task; i++)
         vTaskDelay(pdMS_TO_TICKS(5));
     s_mp3_stop = false;
     s_mp3_paused = false;
@@ -957,29 +1013,37 @@ void muse_tf_media_init(lv_obj_t *tile, lv_obj_t *list)
     lv_obj_remove_style_all(s_play_bar);
     lv_obj_set_pos(s_play_bar, 8, 196);
     lv_obj_set_size(s_play_bar, 304, 36);
-    lv_obj_set_style_bg_color(s_play_bar, lv_color_hex(COL_PANEL), 0);
+    lv_obj_set_style_bg_color(s_play_bar, lv_color_hex(COL_CARD), 0);
     lv_obj_set_style_bg_opa(s_play_bar, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(s_play_bar, 6, 0);
-    s_play_lbl = media_label(s_play_bar, &lv_font_montserrat_14, COL_TEXT,
-                             8, 3);
-    lv_obj_set_width(s_play_lbl, 216);
+    lv_obj_set_style_border_color(s_play_bar, lv_color_hex(COL_BORDER), 0);
+    lv_obj_set_style_border_width(s_play_bar, 1, 0);
+    lv_obj_set_style_radius(s_play_bar, 8, 0);
+    s_play_lbl = media_label(s_play_bar, &lv_font_montserrat_12, COL_TEXT,
+                             10, 4);
+    lv_obj_set_width(s_play_lbl, 224);
     lv_label_set_long_mode(s_play_lbl, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_t *stop = lv_button_create(s_play_bar);
-    lv_obj_set_pos(stop, 232, 3);
-    lv_obj_set_size(stop, 64, 20);
-    lv_obj_set_style_bg_color(stop, lv_color_hex(0x7a2e2e), 0);
-    lv_obj_set_style_radius(stop, 6, 0);
+    lv_obj_remove_style_all(stop);
+    lv_obj_set_pos(stop, 240, 4);
+    lv_obj_set_size(stop, 56, 18);
+    lv_obj_set_style_bg_color(stop, lv_color_hex(COL_RED_BG), 0);
+    lv_obj_set_style_bg_opa(stop, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(stop, lv_color_hex(COL_RED_BORDER), 0);
+    lv_obj_set_style_border_width(stop, 1, 0);
+    lv_obj_set_style_radius(stop, 9, 0);
     lv_obj_t *stop_lbl = lv_label_create(stop);
-    lv_obj_set_style_text_font(stop_lbl, muse_tf_font(&lv_font_montserrat_14),
+    lv_obj_set_style_text_font(stop_lbl, muse_tf_font(&lv_font_montserrat_12),
                                0);
-    lv_obj_set_style_text_color(stop_lbl, lv_color_hex(COL_TEXT), 0);
+    lv_obj_set_style_text_color(stop_lbl, lv_color_hex(COL_RED_FG), 0);
     lv_label_set_text(stop_lbl, "停止");
     lv_obj_center(stop_lbl);
     lv_obj_add_event_cb(stop, on_play_stop_click, LV_EVENT_CLICKED, NULL);
     s_play_prog = lv_bar_create(s_play_bar);
-    lv_obj_set_pos(s_play_prog, 8, 24);
-    lv_obj_set_size(s_play_prog, 288, 8);
-    lv_obj_set_style_bg_color(s_play_prog, lv_color_hex(COL_LINE),
+    lv_obj_set_pos(s_play_prog, 10, 26);
+    lv_obj_set_size(s_play_prog, 284, 5);
+    lv_obj_set_style_radius(s_play_prog, 3, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_play_prog, 3, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s_play_prog, lv_color_hex(COL_BORDER),
                               LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_play_prog, lv_color_hex(COL_ACCENT),
                               LV_PART_INDICATOR);
@@ -1006,81 +1070,324 @@ void muse_tf_media_init(lv_obj_t *tile, lv_obj_t *list)
     lv_obj_add_event_cb(s_view, on_view_click, LV_EVENT_CLICKED, NULL);
     lv_obj_add_flag(s_view, LV_OBJ_FLAG_HIDDEN);
 
-    /* Player overlay: full tile, above the list and the mini bar. */
+    /* Player overlay (320x240 spinning vinyl player). */
     s_player = lv_obj_create(tile);
     lv_obj_remove_style_all(s_player);
     lv_obj_set_pos(s_player, 0, 0);
     lv_obj_set_size(s_player, TF_DISP_W, TF_DISP_H);
     lv_obj_set_style_bg_color(s_player, lv_color_hex(COL_BG), 0);
     lv_obj_set_style_bg_opa(s_player, LV_OPA_COVER, 0);
-    s_pl_name = media_label(s_player, &lv_font_montserrat_20, COL_TEXT,
-                            12, 8);
+
+    /* Top bar (y=6..32): "< 列表" | "第 X / Y 首" | "■ 停止". */
+    lv_obj_t *back = lv_button_create(s_player);
+    lv_obj_remove_style_all(back);
+    lv_obj_set_pos(back, 8, 6);
+    lv_obj_set_size(back, 68, 26);
+    lv_obj_set_style_bg_color(back, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_opa(back, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(back, lv_color_hex(COL_BORDER), 0);
+    lv_obj_set_style_border_width(back, 1, 0);
+    lv_obj_set_style_radius(back, 13, 0);
+    lv_obj_t *back_lbl = lv_label_create(back);
+    lv_obj_set_style_text_font(back_lbl, muse_tf_font(&lv_font_montserrat_12), 0);
+    lv_obj_set_style_text_color(back_lbl, lv_color_hex(COL_TEXT), 0);
+    lv_label_set_text(back_lbl, LV_SYMBOL_LEFT " 列表");
+    lv_obj_center(back_lbl);
+    lv_obj_add_event_cb(back, on_player_back_click, LV_EVENT_CLICKED, NULL);
+
+    s_pl_pos = lv_label_create(s_player);
+    lv_obj_set_style_text_font(s_pl_pos, muse_tf_font(&lv_font_montserrat_12), 0);
+    lv_obj_set_style_text_color(s_pl_pos, lv_color_hex(COL_DIM), 0);
+    lv_obj_set_pos(s_pl_pos, 84, 10);
+    lv_obj_set_width(s_pl_pos, 152);
+    lv_obj_set_style_text_align(s_pl_pos, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_remove_flag(s_pl_pos, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *pstop = lv_button_create(s_player);
+    lv_obj_remove_style_all(pstop);
+    lv_obj_set_pos(pstop, 244, 6);
+    lv_obj_set_size(pstop, 68, 26);
+    lv_obj_set_style_bg_color(pstop, lv_color_hex(COL_RED_BG), 0);
+    lv_obj_set_style_bg_opa(pstop, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(pstop, lv_color_hex(COL_RED_BORDER), 0);
+    lv_obj_set_style_border_width(pstop, 1, 0);
+    lv_obj_set_style_radius(pstop, 13, 0);
+    lv_obj_t *pstop_lbl = lv_label_create(pstop);
+    lv_obj_set_style_text_font(pstop_lbl, muse_tf_font(&lv_font_montserrat_12), 0);
+    lv_obj_set_style_text_color(pstop_lbl, lv_color_hex(COL_RED_FG), 0);
+    lv_label_set_text(pstop_lbl, LV_SYMBOL_STOP " 停止");
+    lv_obj_center(pstop_lbl);
+    lv_obj_add_event_cb(pstop, on_player_stop_click, LV_EVENT_CLICKED, NULL);
+
+    /* Center spinning vinyl disc (cx=160, cy=72, outer 72x72). */
+    lv_obj_t *halo = lv_obj_create(s_player);
+    lv_obj_remove_style_all(halo);
+    lv_obj_set_pos(halo, 160 - 36, 72 - 36);
+    lv_obj_set_size(halo, 72, 72);
+    lv_obj_set_style_radius(halo, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(halo, lv_color_hex(0x10263e), 0);
+    lv_obj_set_style_bg_opa(halo, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(halo, lv_color_hex(0x2a5c91), 0);
+    lv_obj_set_style_border_width(halo, 2, 0);
+    lv_obj_remove_flag(halo, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *disc = lv_obj_create(halo);
+    lv_obj_remove_style_all(disc);
+    lv_obj_set_size(disc, 62, 62);
+    lv_obj_center(disc);
+    lv_obj_set_style_radius(disc, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(disc, lv_color_hex(0x0f1722), 0);
+    lv_obj_set_style_bg_opa(disc, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(disc, lv_color_hex(0x324860), 0);
+    lv_obj_set_style_border_width(disc, 1, 0);
+    lv_obj_remove_flag(disc, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    static const int groove_d[3] = {52, 42, 32};
+    for (int gi = 0; gi < 3; gi++) {
+        lv_obj_t *gr = lv_obj_create(disc);
+        lv_obj_remove_style_all(gr);
+        lv_obj_set_size(gr, groove_d[gi], groove_d[gi]);
+        lv_obj_center(gr);
+        lv_obj_set_style_radius(gr, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(gr, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_color(gr, lv_color_hex(0x223448), 0);
+        lv_obj_set_style_border_width(gr, 1, 0);
+        lv_obj_remove_flag(gr, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    }
+
+    s_pl_sheen1 = lv_arc_create(disc);
+    lv_obj_remove_style_all(s_pl_sheen1);
+    lv_obj_set_size(s_pl_sheen1, 52, 52);
+    lv_obj_center(s_pl_sheen1);
+    lv_arc_set_range(s_pl_sheen1, 0, 100);
+    lv_arc_set_bg_angles(s_pl_sheen1, 0, 56);
+    lv_arc_set_angles(s_pl_sheen1, 0, 56);
+    lv_arc_set_value(s_pl_sheen1, 100);
+    lv_arc_set_rotation(s_pl_sheen1, 0);
+    lv_obj_set_style_arc_opa(s_pl_sheen1, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(s_pl_sheen1, lv_color_hex(0x2e537a), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_opa(s_pl_sheen1, LV_OPA_70, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_width(s_pl_sheen1, 10, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_rounded(s_pl_sheen1, true, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(s_pl_sheen1, LV_OPA_TRANSP, LV_PART_KNOB);
+    lv_obj_remove_flag(s_pl_sheen1, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    s_pl_sheen2 = lv_arc_create(disc);
+    lv_obj_remove_style_all(s_pl_sheen2);
+    lv_obj_set_size(s_pl_sheen2, 52, 52);
+    lv_obj_center(s_pl_sheen2);
+    lv_arc_set_range(s_pl_sheen2, 0, 100);
+    lv_arc_set_bg_angles(s_pl_sheen2, 0, 56);
+    lv_arc_set_angles(s_pl_sheen2, 0, 56);
+    lv_arc_set_value(s_pl_sheen2, 100);
+    lv_arc_set_rotation(s_pl_sheen2, 180);
+    lv_obj_set_style_arc_opa(s_pl_sheen2, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(s_pl_sheen2, lv_color_hex(0x2e537a), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_opa(s_pl_sheen2, LV_OPA_70, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_width(s_pl_sheen2, 10, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_rounded(s_pl_sheen2, true, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(s_pl_sheen2, LV_OPA_TRANSP, LV_PART_KNOB);
+    lv_obj_remove_flag(s_pl_sheen2, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    s_pl_spin_ring = lv_arc_create(halo);
+    lv_obj_remove_style_all(s_pl_spin_ring);
+    lv_obj_set_size(s_pl_spin_ring, 72, 72);
+    lv_obj_center(s_pl_spin_ring);
+    lv_arc_set_range(s_pl_spin_ring, 0, 100);
+    lv_arc_set_bg_angles(s_pl_spin_ring, 0, 72);
+    lv_arc_set_angles(s_pl_spin_ring, 0, 72);
+    lv_arc_set_value(s_pl_spin_ring, 100);
+    lv_arc_set_rotation(s_pl_spin_ring, 0);
+    lv_obj_set_style_arc_opa(s_pl_spin_ring, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(s_pl_spin_ring, lv_color_hex(COL_CYAN), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_width(s_pl_spin_ring, 2, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_rounded(s_pl_spin_ring, true, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(s_pl_spin_ring, LV_OPA_TRANSP, LV_PART_KNOB);
+    lv_obj_remove_flag(s_pl_spin_ring, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    if (!s_pl_spin_timer) {
+        s_pl_spin_timer = lv_timer_create(player_spin_tick, 66, NULL);
+    }
+
+    s_pl_hub = lv_obj_create(disc);
+    lv_obj_remove_style_all(s_pl_hub);
+    lv_obj_set_size(s_pl_hub, 26, 26);
+    lv_obj_center(s_pl_hub);
+    lv_obj_set_style_radius(s_pl_hub, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(s_pl_hub, lv_color_hex(COL_ACCENT), 0);
+    lv_obj_set_style_bg_opa(s_pl_hub, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(s_pl_hub, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *note = lv_label_create(s_pl_hub);
+    lv_obj_set_style_text_font(note, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(note, lv_color_hex(COL_TEXT), 0);
+    lv_label_set_text(note, LV_SYMBOL_AUDIO);
+    lv_obj_center(note);
+
+    /* Song title + format metadata. */
+    s_pl_name = lv_label_create(s_player);
+    lv_obj_set_style_text_font(s_pl_name, muse_tf_font(&lv_font_montserrat_16), 0);
+    lv_obj_set_style_text_color(s_pl_name, lv_color_hex(COL_TEXT), 0);
+    lv_obj_set_pos(s_pl_name, 12, 111);
     lv_obj_set_width(s_pl_name, 296);
-    /* media_label strips SCROLLABLE, but the circular scroll below
-     * animates the label's content offset, which needs it back. */
+    lv_obj_set_style_text_align(s_pl_name, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_remove_flag(s_pl_name, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(s_pl_name, LV_OBJ_FLAG_SCROLLABLE);
     lv_label_set_long_mode(s_pl_name, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
-    s_pl_sub = media_label(s_player, &lv_font_montserrat_14, COL_DIM,
-                           12, 40);
+
+    s_pl_sub = lv_label_create(s_player);
+    lv_obj_set_style_text_font(s_pl_sub, muse_tf_font(&lv_font_montserrat_12), 0);
+    lv_obj_set_style_text_color(s_pl_sub, lv_color_hex(COL_CYAN), 0);
+    lv_obj_set_pos(s_pl_sub, 12, 132);
     lv_obj_set_width(s_pl_sub, 296);
+    lv_obj_set_style_text_align(s_pl_sub, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_remove_flag(s_pl_sub, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    /* Progress bar + round knob + elapsed/total times. */
     s_pl_prog = lv_bar_create(s_player);
-    lv_obj_set_pos(s_pl_prog, 12, 64);
-    lv_obj_set_size(s_pl_prog, 296, 10);
-    lv_obj_set_style_bg_color(s_pl_prog, lv_color_hex(COL_LINE),
-                              LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_pl_prog, lv_color_hex(COL_ACCENT),
-                              LV_PART_INDICATOR);
+    lv_obj_set_pos(s_pl_prog, 16, 152);
+    lv_obj_set_size(s_pl_prog, 288, 6);
+    lv_obj_set_style_radius(s_pl_prog, 3, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_pl_prog, 3, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s_pl_prog, lv_color_hex(COL_BORDER), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_pl_prog, lv_color_hex(COL_ACCENT), LV_PART_INDICATOR);
     lv_bar_set_range(s_pl_prog, 0, 100);
     lv_bar_set_value(s_pl_prog, 0, LV_ANIM_OFF);
-    s_pl_el = media_label(s_player, &lv_font_montserrat_14, COL_DIM, 12, 80);
-    lv_obj_set_width(s_pl_el, 100);
-    s_pl_tot = media_label(s_player, &lv_font_montserrat_14, COL_DIM, 208, 80);
-    lv_obj_set_width(s_pl_tot, 100);
+
+    s_pl_prog_knob = lv_obj_create(s_player);
+    lv_obj_remove_style_all(s_pl_prog_knob);
+    lv_obj_set_size(s_pl_prog_knob, 10, 10);
+    lv_obj_set_pos(s_pl_prog_knob, 16 - 5, 150);
+    lv_obj_set_style_radius(s_pl_prog_knob, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(s_pl_prog_knob, lv_color_hex(COL_TEXT), 0);
+    lv_obj_set_style_bg_opa(s_pl_prog_knob, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(s_pl_prog_knob, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    s_pl_el = lv_label_create(s_player);
+    lv_obj_set_style_text_font(s_pl_el, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(s_pl_el, lv_color_hex(COL_DIM), 0);
+    lv_obj_set_pos(s_pl_el, 16, 160);
+    lv_obj_set_width(s_pl_el, 80);
+    lv_obj_remove_flag(s_pl_el, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    s_pl_tot = lv_label_create(s_player);
+    lv_obj_set_style_text_font(s_pl_tot, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(s_pl_tot, lv_color_hex(COL_DIM), 0);
+    lv_obj_set_pos(s_pl_tot, 224, 160);
+    lv_obj_set_width(s_pl_tot, 80);
     lv_obj_set_style_text_align(s_pl_tot, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_t *prev = media_button(s_player, 12, 104, 88, 40, "上一首",
-                                  &lv_font_montserrat_14, COL_PANEL);
+    lv_obj_remove_flag(s_pl_tot, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    /* Transport buttons (cy=191). */
+    lv_obj_t *prev = lv_button_create(s_player);
+    lv_obj_remove_style_all(prev);
+    lv_obj_set_pos(prev, 92 - 18, 191 - 18);
+    lv_obj_set_size(prev, 36, 36);
+    lv_obj_set_style_radius(prev, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(prev, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_opa(prev, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(prev, lv_color_hex(COL_BORDER), 0);
+    lv_obj_set_style_border_width(prev, 1, 0);
+    lv_obj_t *prev_lbl = lv_label_create(prev);
+    lv_obj_set_style_text_font(prev_lbl, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(prev_lbl, lv_color_hex(COL_TEXT), 0);
+    lv_label_set_text(prev_lbl, LV_SYMBOL_PREV);
+    lv_obj_center(prev_lbl);
     lv_obj_add_event_cb(prev, on_player_prev_click, LV_EVENT_CLICKED, NULL);
-    s_pl_toggle = media_button(s_player, 116, 104, 88, 40, "暂停",
-                               &lv_font_montserrat_14, COL_ACCENT);
-    s_pl_toggle_lbl = lv_obj_get_child(s_pl_toggle, 0);
-    lv_obj_add_event_cb(s_pl_toggle, on_player_toggle_click,
-                        LV_EVENT_CLICKED, NULL);
-    lv_obj_t *next = media_button(s_player, 220, 104, 88, 40, "下一首",
-                                  &lv_font_montserrat_14, COL_PANEL);
+
+    lv_obj_t *play_halo = lv_obj_create(s_player);
+    lv_obj_remove_style_all(play_halo);
+    lv_obj_set_pos(play_halo, 160 - 22, 191 - 22);
+    lv_obj_set_size(play_halo, 44, 44);
+    lv_obj_set_style_radius(play_halo, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(play_halo, lv_color_hex(0x163e66), 0);
+    lv_obj_set_style_bg_opa(play_halo, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(play_halo, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    s_pl_toggle = lv_button_create(s_player);
+    lv_obj_remove_style_all(s_pl_toggle);
+    lv_obj_set_pos(s_pl_toggle, 160 - 19, 191 - 19);
+    lv_obj_set_size(s_pl_toggle, 38, 38);
+    lv_obj_set_style_radius(s_pl_toggle, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(s_pl_toggle, lv_color_hex(COL_ACCENT), 0);
+    lv_obj_set_style_bg_opa(s_pl_toggle, LV_OPA_COVER, 0);
+    s_pl_toggle_lbl = lv_label_create(s_pl_toggle);
+    lv_obj_set_style_text_font(s_pl_toggle_lbl, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(s_pl_toggle_lbl, lv_color_hex(COL_TEXT), 0);
+    lv_label_set_text(s_pl_toggle_lbl, LV_SYMBOL_PAUSE);
+    lv_obj_center(s_pl_toggle_lbl);
+    lv_obj_add_event_cb(s_pl_toggle, on_player_toggle_click, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *next = lv_button_create(s_player);
+    lv_obj_remove_style_all(next);
+    lv_obj_set_pos(next, 228 - 18, 191 - 18);
+    lv_obj_set_size(next, 36, 36);
+    lv_obj_set_style_radius(next, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(next, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_opa(next, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(next, lv_color_hex(COL_BORDER), 0);
+    lv_obj_set_style_border_width(next, 1, 0);
+    lv_obj_t *next_lbl = lv_label_create(next);
+    lv_obj_set_style_text_font(next_lbl, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(next_lbl, lv_color_hex(COL_TEXT), 0);
+    lv_label_set_text(next_lbl, LV_SYMBOL_NEXT);
+    lv_obj_center(next_lbl);
     lv_obj_add_event_cb(next, on_player_next_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *vminus = media_button(s_player, 12, 156, 40, 28, "-",
-                                    &lv_font_montserrat_14, COL_PANEL);
+
+    /* Volume row (cy=224). */
+    lv_obj_t *vminus = lv_button_create(s_player);
+    lv_obj_remove_style_all(vminus);
+    lv_obj_set_pos(vminus, 16, 214);
+    lv_obj_set_size(vminus, 24, 20);
+    lv_obj_set_style_radius(vminus, 10, 0);
+    lv_obj_set_style_bg_color(vminus, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_opa(vminus, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(vminus, lv_color_hex(COL_BORDER), 0);
+    lv_obj_set_style_border_width(vminus, 1, 0);
+    lv_obj_t *vm_lbl = lv_label_create(vminus);
+    lv_obj_set_style_text_font(vm_lbl, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(vm_lbl, lv_color_hex(COL_TEXT), 0);
+    lv_label_set_text(vm_lbl, LV_SYMBOL_MINUS);
+    lv_obj_center(vm_lbl);
     lv_obj_add_event_cb(vminus, on_vol_minus_click, LV_EVENT_CLICKED, NULL);
+
     s_pl_vol = lv_slider_create(s_player);
-    lv_obj_set_pos(s_pl_vol, 60, 158);
-    lv_obj_set_size(s_pl_vol, 200, 24);
-    lv_obj_set_style_bg_color(s_pl_vol, lv_color_hex(COL_LINE),
-                              LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_pl_vol, lv_color_hex(COL_ACCENT),
-                              LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(s_pl_vol, lv_color_hex(COL_TEXT),
-                              LV_PART_KNOB);
+    lv_obj_set_pos(s_pl_vol, 48, 221);
+    lv_obj_set_size(s_pl_vol, 200, 6);
+    lv_obj_set_style_bg_color(s_pl_vol, lv_color_hex(COL_BORDER), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_pl_vol, lv_color_hex(COL_ACCENT), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s_pl_vol, lv_color_hex(COL_TEXT), LV_PART_KNOB);
+    lv_obj_set_style_pad_all(s_pl_vol, 4, LV_PART_KNOB);
+    lv_obj_set_ext_click_area(s_pl_vol, 8);
     lv_slider_set_range(s_pl_vol, 0, 100);
     lv_slider_set_value(s_pl_vol, muse_settings_volume(), LV_ANIM_OFF);
-    lv_obj_add_event_cb(s_pl_vol, on_vol_slider, LV_EVENT_VALUE_CHANGED,
-                        NULL);
-    lv_obj_add_event_cb(s_pl_vol, on_vol_slider_press, LV_EVENT_PRESSED,
-                        NULL);
-    lv_obj_add_event_cb(s_pl_vol, on_vol_slider_release, LV_EVENT_RELEASED,
-                        NULL);
-    lv_obj_t *vplus = media_button(s_player, 268, 156, 40, 28, "+",
-                                   &lv_font_montserrat_14, COL_PANEL);
+    lv_obj_add_event_cb(s_pl_vol, on_vol_slider, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(s_pl_vol, on_vol_slider_press, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(s_pl_vol, on_vol_slider_release, LV_EVENT_RELEASED, NULL);
+
+    lv_obj_t *vplus = lv_button_create(s_player);
+    lv_obj_remove_style_all(vplus);
+    lv_obj_set_pos(vplus, 256, 214);
+    lv_obj_set_size(vplus, 24, 20);
+    lv_obj_set_style_radius(vplus, 10, 0);
+    lv_obj_set_style_bg_color(vplus, lv_color_hex(COL_CARD), 0);
+    lv_obj_set_style_bg_opa(vplus, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(vplus, lv_color_hex(COL_BORDER), 0);
+    lv_obj_set_style_border_width(vplus, 1, 0);
+    lv_obj_t *vp_lbl = lv_label_create(vplus);
+    lv_obj_set_style_text_font(vp_lbl, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(vp_lbl, lv_color_hex(COL_TEXT), 0);
+    lv_label_set_text(vp_lbl, LV_SYMBOL_PLUS);
+    lv_obj_center(vp_lbl);
     lv_obj_add_event_cb(vplus, on_vol_plus_click, LV_EVENT_CLICKED, NULL);
-    s_pl_vol_lbl = media_label(s_player, &lv_font_montserrat_14, COL_DIM,
-                               12, 188);
-    lv_obj_set_width(s_pl_vol_lbl, 296);
-    lv_obj_set_style_text_align(s_pl_vol_lbl, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_t *back = media_button(s_player, 12, 212, 140, 24, "返回列表",
-                                  &lv_font_montserrat_14, COL_PANEL);
-    lv_obj_add_event_cb(back, on_player_back_click, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *pstop = media_button(s_player, 168, 212, 140, 24, "停止",
-                                   &lv_font_montserrat_14, 0x7a2e2e);
-    lv_obj_add_event_cb(pstop, on_player_stop_click, LV_EVENT_CLICKED, NULL);
+
+    s_pl_vol_lbl = lv_label_create(s_player);
+    lv_obj_set_style_text_font(s_pl_vol_lbl, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(s_pl_vol_lbl, lv_color_hex(COL_DIM), 0);
+    lv_obj_set_pos(s_pl_vol_lbl, 282, 217);
+    lv_obj_set_width(s_pl_vol_lbl, 32);
+    lv_obj_set_style_text_align(s_pl_vol_lbl, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_remove_flag(s_pl_vol_lbl, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
     lv_obj_add_flag(s_player, LV_OBJ_FLAG_HIDDEN);
 
     /* Playlist names (16 KB PSRAM); without it, prev/next just
@@ -1126,53 +1433,77 @@ void muse_tf_media_tick(void)
     if (!s_active) return;
     if (!s_mp3_playing || !s_play_bar) return;
     char buf[192];
+    char disp_name[MP3_NAME_MAX];
+    muse_tf_sanitize_name(disp_name, sizeof(disp_name), s_mp3_name);
     unsigned el = s_mp3_out / MUSE_AUDIO_RATE;
     snprintf(buf, sizeof(buf), "%s %u:%02u | %s",
-             s_mp3_paused ? "已暂停" : "播放中", el / 60, el % 60, s_mp3_name);
+             s_mp3_paused ? "已暂停" : "播放中", el / 60, el % 60, disp_name);
     lv_label_set_text(s_play_lbl, buf);
     int pct = 0;
     if (s_mp3_total > 0) {
-        pct = (int)(s_mp3_bytes * 100 / s_mp3_total);
+        pct = (int)((uint64_t)s_mp3_bytes * 100ULL / s_mp3_total);
         if (pct > 100) pct = 100;
         lv_bar_set_value(s_play_prog, pct, LV_ANIM_OFF);
     }
     if (!s_player || lv_obj_has_flag(s_player, LV_OBJ_FLAG_HIDDEN)) return;
-    /* Player overlay: position + format, times, progress, toggle. */
-    if (s_pl_count > 0 && s_mp3_hz > 0) {
-        snprintf(buf, sizeof(buf), "第 %d/%d 首 | %lu Hz %s",
-                 s_pl_idx + 1, s_pl_count, (unsigned long)s_mp3_hz,
-                 s_mp3_ch >= 2 ? "立体声" : "单声道");
-    } else if (s_pl_count > 0) {
-        snprintf(buf, sizeof(buf), "第 %d/%d 首", s_pl_idx + 1, s_pl_count);
+    if (s_pl_pos) {
+        if (s_pl_count > 0) {
+            snprintf(buf, sizeof(buf), "第 %d / %d 首", s_pl_idx + 1, s_pl_count);
+        } else {
+            buf[0] = '\0';
+        }
+        lv_label_set_text(s_pl_pos, buf);
+    }
+    if (s_mp3_hz > 0 && s_mp3_bitrate > 0) {
+        if (s_mp3_hz % 1000 == 0) {
+            snprintf(buf, sizeof(buf), "%lu kHz | %s | %lu kbps",
+                     (unsigned long)(s_mp3_hz / 1000),
+                     s_mp3_ch >= 2 ? "立体声" : "单声道",
+                     (unsigned long)s_mp3_bitrate);
+        } else {
+            snprintf(buf, sizeof(buf), "%lu.%lu kHz | %s | %lu kbps",
+                     (unsigned long)(s_mp3_hz / 1000),
+                     (unsigned long)((s_mp3_hz % 1000) / 100),
+                     s_mp3_ch >= 2 ? "立体声" : "单声道",
+                     (unsigned long)s_mp3_bitrate);
+        }
     } else if (s_mp3_hz > 0) {
-        snprintf(buf, sizeof(buf), "%lu Hz %s", (unsigned long)s_mp3_hz,
-                 s_mp3_ch >= 2 ? "立体声" : "单声道");
+        if (s_mp3_hz % 1000 == 0) {
+            snprintf(buf, sizeof(buf), "%lu kHz | %s",
+                     (unsigned long)(s_mp3_hz / 1000),
+                     s_mp3_ch >= 2 ? "立体声" : "单声道");
+        } else {
+            snprintf(buf, sizeof(buf), "%lu.%lu kHz | %s",
+                     (unsigned long)(s_mp3_hz / 1000),
+                     (unsigned long)((s_mp3_hz % 1000) / 100),
+                     s_mp3_ch >= 2 ? "立体声" : "单声道");
+        }
     } else {
-        buf[0] = '\0';
+        snprintf(buf, sizeof(buf), s_mp3_paused ? "已暂停" : "正在加载...");
     }
     lv_label_set_text(s_pl_sub, buf);
-    snprintf(buf, sizeof(buf), "%u:%02u", el / 60, el % 60);
+    snprintf(buf, sizeof(buf), "%02u:%02u", el / 60, el % 60);
     lv_label_set_text(s_pl_el, buf);
     /* Total time is an estimate from file size / first-frame bitrate
      * (VBR files drift); "--:--" until the first frame decodes. */
     if (s_mp3_bitrate > 0 && s_mp3_total > 0) {
         unsigned tot = (unsigned)((uint64_t)s_mp3_total * 8 /
                                   ((uint64_t)s_mp3_bitrate * 1000));
-        snprintf(buf, sizeof(buf), "%u:%02u", tot / 60, tot % 60);
+        snprintf(buf, sizeof(buf), "%02u:%02u", tot / 60, tot % 60);
     } else {
         snprintf(buf, sizeof(buf), "--:--");
     }
     lv_label_set_text(s_pl_tot, buf);
     lv_bar_set_value(s_pl_prog, pct, LV_ANIM_OFF);
-    lv_label_set_text(s_pl_toggle_lbl, s_mp3_paused ? "播放" : "暂停");
+    player_update_prog_knob(pct);
+    player_update_toggle();
     /* Keep the slider in step with the system volume, unless the
      * user is dragging it right now. */
     if (!s_vol_dragging && s_pl_vol) {
         int v = muse_settings_volume();
         if ((int)lv_slider_get_value(s_pl_vol) != v)
             lv_slider_set_value(s_pl_vol, v, LV_ANIM_OFF);
-        snprintf(buf, sizeof(buf), "音量 %d%%", v);
-        lv_label_set_text(s_pl_vol_lbl, buf);
+        player_update_vol_label(v);
     }
 }
 
@@ -1182,4 +1513,9 @@ void muse_tf_media_set_active(bool active)
 {
     s_active = active;
     if (!active) muse_tf_media_stop();
+}
+
+bool muse_tf_media_is_busy(void)
+{
+    return s_mp3_playing || s_view_open;
 }
