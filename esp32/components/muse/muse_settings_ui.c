@@ -48,6 +48,9 @@
 #if CONFIG_MUSE_KOMARI_PAGE
 #include "muse_komari.h"
 #endif
+#if CONFIG_MUSE_AGY_PAGE
+#include "muse_agy.h"
+#endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
 #include "muse_xiaozhi.h"
 #endif
@@ -186,6 +189,10 @@ static lv_obj_t *s_komari, *s_home_komari;
 static lv_obj_t *s_komari_url_val, *s_komari_rot_val, *s_komari_note;
 static lv_obj_t *s_rotate;
 static lv_obj_t *s_rotate_checks[5], *s_rotate_rows[5];
+#endif
+#if CONFIG_MUSE_AGY_PAGE
+static lv_obj_t *s_agy, *s_home_agy;
+static lv_obj_t *s_agy_url_val, *s_agy_tok_val, *s_agy_note;
 #endif
 
 /* Battery page. */
@@ -589,6 +596,9 @@ static void drop(lv_obj_t *p)
 #endif
 #if CONFIG_MUSE_KOMARI_PAGE
         &s_komari, &s_rotate,
+#endif
+#if CONFIG_MUSE_AGY_PAGE
+        &s_agy,
 #endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
         &s_xiaozhi,
@@ -1746,6 +1756,64 @@ static void tick_city(void)
 }
 #endif
 
+#if CONFIG_MUSE_AGY_PAGE
+static void tick_agy(void)
+{
+    const char *u = muse_agy_url();
+    set_text(s_agy_url_val, u && u[0] ? u : "Not set");
+    set_text(s_agy_tok_val, muse_agy_token_set() ? "Set" : "None");
+    char buf[96];
+    muse_agy_status(buf, sizeof buf);
+    set_text(s_agy_note, buf);
+}
+
+static void on_agy_url_done(const char *url)
+{
+    muse_agy_set_url(url);
+    tick_agy();
+}
+
+static void on_agy_tok_done(const char *tok)
+{
+    muse_agy_set_token(tok);
+    tick_agy();
+}
+
+static void on_agy_url(lv_event_t *e)
+{
+    (void)e;
+    open_text("Relay URL", muse_agy_url(), false, MUSE_AGY_URL_MAX - 1,
+              "https://your-vps/api/agy", on_agy_url_done, s_agy);
+}
+
+static void on_agy_tok(lv_event_t *e)
+{
+    (void)e;
+    char cur[MUSE_AGY_TOKEN_MAX];
+    muse_agy_token(cur, sizeof cur);
+    open_text("Bearer token", cur, true, MUSE_AGY_TOKEN_MAX - 1,
+              "Optional secret token", on_agy_tok_done, s_agy);
+}
+
+static void on_agy_refresh_btn(lv_event_t *e)
+{
+    (void)e;
+    muse_agy_refresh();
+    tick_agy();
+}
+
+static void build_agy_page(lv_obj_t *tile)
+{
+    lv_obj_t *list;
+    s_agy = page(tile, "ANTIGRAVITY", true, &list);
+    row(list, LV_SYMBOL_EDIT, "Relay URL", &s_agy_url_val, on_agy_url, NULL);
+    row(list, LV_SYMBOL_EYE_CLOSE, "Bearer token", &s_agy_tok_val, on_agy_tok, NULL);
+    row(list, LV_SYMBOL_REFRESH, "Refresh now", NULL, on_agy_refresh_btn, NULL);
+    s_agy_note = note(list, "");
+    tick_agy();
+}
+#endif
+
 /* ---------- Komari ---------- */
 #if CONFIG_MUSE_KOMARI_PAGE
 
@@ -2072,6 +2140,9 @@ static const page_t CITY = { &s_city, build_city_page };
 #if CONFIG_MUSE_KOMARI_PAGE
 static const page_t KOMARI = { &s_komari, build_komari_page };
 #endif
+#if CONFIG_MUSE_AGY_PAGE
+static const page_t AGY = { &s_agy, build_agy_page };
+#endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
 static const page_t XIAOZHI = { &s_xiaozhi, build_xiaozhi_page };
 #endif
@@ -2134,6 +2205,9 @@ static void build_home(lv_obj_t *tile)
 #if CONFIG_MUSE_KOMARI_PAGE
     row(list, LV_SYMBOL_LIST, "Komari", &s_home_komari, on_nav, (void *)&KOMARI);
 #endif
+#if CONFIG_MUSE_AGY_PAGE
+    row(list, LV_SYMBOL_LIST, "Antigravity", &s_home_agy, on_nav, (void *)&AGY);
+#endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
     row(list, LV_SYMBOL_LIST, "Xiaozhi", &s_home_xiaozhi, on_nav, (void *)&XIAOZHI);
 #endif
@@ -2193,6 +2267,9 @@ static void tick_home(void)
     } else {
         set_text(s_home_komari, "");
     }
+#endif
+#if CONFIG_MUSE_AGY_PAGE
+    set_text(s_home_agy, muse_agy_url()[0] ? "Set" : "Off");
 #endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
     {
@@ -2359,6 +2436,10 @@ void muse_settings_ui_tick(bool visible)
         tick_komari();
     } else if (s_current == s_rotate) {
         tick_rotate();
+#endif
+#if CONFIG_MUSE_AGY_PAGE
+    } else if (s_current == s_agy) {
+        tick_agy();
 #endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
     } else if (s_current == s_xiaozhi) {

@@ -1015,6 +1015,31 @@ endif
           streams, ICY metadata, 20-band tricolor VU meter, and optional
           TF card playlist (/sdcard/radio.txt or /sdcard/radio.m3u).
 
+    config MUSE_AGY_PAGE
+        bool "Antigravity usage & quota page"
+        depends on MUSE_HOME_PAGE
+        default n
+        help
+          Adds a tile after Komari showing weekly estimated token usage,
+          next reset countdown, and 4 per-model 5h/weekly quota bars
+          fetched from a user-hosted HTTPS/HTTP JSON relay.
+
+    config MUSE_AGY_URL
+        string "Default Antigravity relay URL"
+        depends on MUSE_AGY_PAGE
+        default ""
+        help
+          First-run default for the Antigravity relay endpoint; Settings ->
+          Antigravity can override it afterwards (stored in NVS).
+
+    config MUSE_AGY_TOKEN
+        string "Default Antigravity Bearer token"
+        depends on MUSE_AGY_PAGE
+        default ""
+        help
+          First-run default for the optional Bearer token; Settings ->
+          Antigravity can override it afterwards (stored in NVS).
+
     config MUSE_XIAOZHI_OTA_URL
         string "Xiaozhi OTA URL (first-run default)"
         depends on MUSE_XIAOZHI_PAGE

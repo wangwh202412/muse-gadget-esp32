@@ -59,6 +59,9 @@
 #if CONFIG_MUSE_RADIO_PAGE
 #include "muse_radio.h"
 #endif
+#if CONFIG_MUSE_AGY_PAGE
+#include "muse_agy.h"
+#endif
 #endif
 #include "muse_link.h"
 #include "muse_mem.h"
@@ -172,6 +175,9 @@ static lv_obj_t *s_tf;
 #if CONFIG_MUSE_RADIO_PAGE
 static lv_obj_t *s_radio;
 #endif
+#if CONFIG_MUSE_AGY_PAGE
+static lv_obj_t *s_agy;
+#endif
 
 static void update_tileview_swipe(void)
 {
@@ -197,6 +203,9 @@ static void tile_changed_cb(lv_event_t *e)
 #endif
 #if CONFIG_MUSE_RADIO_PAGE
     muse_radio_set_active(lv_tileview_get_tile_active(tv) == s_radio);
+#endif
+#if CONFIG_MUSE_AGY_PAGE
+    muse_agy_set_active(lv_tileview_get_tile_active(tv) == s_agy);
 #endif
 #if CONFIG_MUSE_LATEST_REPLY
     muse_latest_reply_set_visible(lv_tileview_get_tile_active(tv) == muse_latest_reply_tile());
@@ -240,10 +249,11 @@ static lv_obj_t *s_komari;
 #else
 #define PAGE_DOTS_BASE 2
 #endif
-/* Extra tiles after the face: TF (CONFIG_MUSE_LICHUANG_SD) and Radio (CONFIG_MUSE_RADIO_PAGE). */
+/* Extra tiles after the face: TF, Radio, Antigravity. */
 #define PAGE_DOTS_EXTRA (0 \
     + (CONFIG_MUSE_LICHUANG_SD ? 1 : 0) \
-    + (CONFIG_MUSE_RADIO_PAGE ? 1 : 0))
+    + (CONFIG_MUSE_RADIO_PAGE ? 1 : 0) \
+    + (CONFIG_MUSE_AGY_PAGE ? 1 : 0))
 #define PAGE_DOTS (PAGE_DOTS_BASE + PAGE_DOTS_EXTRA)
 static lv_obj_t *s_dots[PAGE_DOTS];
 static lv_obj_t *s_wifi_icon;
@@ -1622,6 +1632,10 @@ static void build_screen(void)
         s_radio = lv_tileview_add_tile(s_tv, cur_col++, 0, LV_DIR_HOR);
         muse_radio_build(s_radio);
 #endif
+#if CONFIG_MUSE_AGY_PAGE
+        s_agy = lv_tileview_add_tile(s_tv, cur_col++, 0, LV_DIR_HOR);
+        muse_agy_build(s_agy);
+#endif
         s_settings = lv_tileview_add_tile(s_tv, cur_col, 0, LV_DIR_LEFT);
 #undef TF_COL
 #if CONFIG_MUSE_HOME_PAGE
@@ -2238,11 +2252,14 @@ static void update_chrome(float now)
         s_swipe_enabled = !page || !subpage;
         update_tileview_swipe();
         lv_obj_t *act_tile = lv_tileview_get_tile_active(s_tv);
-        bool on_radio = false;
+        bool on_radio = false, on_agy = false;
 #if CONFIG_MUSE_RADIO_PAGE
         on_radio = (act_tile == s_radio);
 #endif
-        bool hide_dots = (page && subpage) || on_radio;
+#if CONFIG_MUSE_AGY_PAGE
+        on_agy = (act_tile == s_agy);
+#endif
+        bool hide_dots = (page && subpage) || on_radio || on_agy;
 #if CONFIG_MUSE_LATEST_REPLY
         int selected = page ? 2 : act_tile == s_face ? 1 : 0;
 #elif CONFIG_MUSE_HOME_PAGE
@@ -2266,6 +2283,10 @@ static void update_chrome(float now)
 #endif
 #if CONFIG_MUSE_RADIO_PAGE
         if (act_tile == s_radio) selected = idx;
+        idx++;
+#endif
+#if CONFIG_MUSE_AGY_PAGE
+        if (act_tile == s_agy) selected = idx;
         idx++;
 #endif
         if (page) selected = idx;
