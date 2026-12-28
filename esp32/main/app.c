@@ -177,6 +177,12 @@ static int64_t s_last_periodic_token_refresh_us = 0;
 static int64_t s_vm_auth_refresh_interval_us = VM_AUTH_REFRESH_RETRY_INTERVAL_US;
 static uint8_t s_vm_auth_refusals = 0;
 static bool s_vm_auth_refresh_pending = false;
+// A schedule_vm_auth_refresh() whose worker task could not be created (low
+// internal RAM). The request is kept and the heartbeat retries it, rather
+// than losing it behind the refresh interval floor.
+#define VM_AUTH_REFRESH_TASK_RETRY_US (5LL * 1000000LL)
+static bool s_vm_auth_refresh_task_retry = false;
+static int64_t s_vm_auth_refresh_task_retry_at_us = 0;
 // Deferred to the app task: a factory reset forgets Wi-Fi, an unpair keeps it.
 static atomic_bool s_setup_reset_pending = ATOMIC_VAR_INIT(false);
 static atomic_bool s_unpair_pending = ATOMIC_VAR_INIT(false);
@@ -702,6 +708,9 @@ static bool setup_wipe_to_clean(setup_reset_scope_t scope) {
 
 static void setup_fail_for_session(const char *stage, const char *status,
                                    uint32_t session_generation) {
+    // Capture the active link before wiping/resetting state so a delayed
+    // disconnect never drops a phone that reconnects in the meantime (#739).
+    uint32_t link = ble_server_link();
     ESP_LOGW(TAG, "pairing failed at stage '%s' (%s); wiping partial state for clean re-pair",
              stage, status);
     // The operation gate still belongs to this worker, so a replacement
@@ -740,7 +749,7 @@ static void setup_fail_for_session(const char *stage, const char *status,
         ble_server_disconnect_pairing_session(session_generation);
     } else {
         link_pairing_reset();
-        ble_server_delayed_disconnect(500);
+        ble_server_delayed_disconnect(link, 500);
     }
 }
 
@@ -1264,8 +1273,26 @@ static void schedule_vm_auth_refresh(void) {
     if (helper_task_create(vm_auth_refresh_task, "vm_auth_rfsh", 12288, NULL, 4, NULL) != pdPASS) {
         auth_lock_take();
         s_vm_auth_refresh_pending = false;
+        s_vm_auth_refresh_task_retry = true;
+        s_vm_auth_refresh_task_retry_at_us = esp_timer_get_time() + VM_AUTH_REFRESH_TASK_RETRY_US;
         auth_lock_give();
-        ESP_LOGE(TAG, "failed to start VM credential refresh task");
+        ESP_LOGE(TAG, "failed to start VM credential refresh task; retrying in %llds",
+                 (long long)(VM_AUTH_REFRESH_TASK_RETRY_US / 1000000));
+    }
+}
+
+static void vm_auth_refresh_task_retry_tick(void) {
+    bool due = false;
+    auth_lock_take();
+    if (s_vm_auth_refresh_task_retry
+        && esp_timer_get_time() >= s_vm_auth_refresh_task_retry_at_us) {
+        s_vm_auth_refresh_task_retry = false;
+        s_last_vm_auth_refresh_attempt_us = 0;
+        due = true;
+    }
+    auth_lock_give();
+    if (due) {
+        schedule_vm_auth_refresh();
     }
 }
 
@@ -3302,6 +3329,7 @@ void app_run(void) {
             reset_setup_from_control("deferred unpair", SETUP_RESET_KEEP_WIFI);
         }
 
+        vm_auth_refresh_task_retry_tick();
 #if CONFIG_MUSE_ENABLED
         muse_keep_vm_session();
 #else

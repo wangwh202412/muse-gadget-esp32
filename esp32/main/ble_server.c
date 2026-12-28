@@ -82,6 +82,8 @@ static const char *s_device_name = NULL;
 static uint16_t s_rx_handle = 0;
 static uint16_t s_tx_handle = 0;
 static uint16_t s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+static _Atomic uint32_t s_link_seq = 0;
+static _Atomic uint32_t s_link_id = 0;
 static bool s_subscribed = false;
 static bool s_started = false;
 static bool s_shutting_down = false;
@@ -257,20 +259,41 @@ static void pairing_client_finished_task(void *arg) {
     vTaskDelete(NULL);
 }
 
+typedef struct {
+    uint32_t link;
+    uint32_t ms;
+} delayed_dc_arg_t;
+
 static void delayed_disconnect_task(void *arg) {
-    uint32_t ms = (uint32_t)(uintptr_t)arg;
+    delayed_dc_arg_t *req = (delayed_dc_arg_t *)arg;
+    uint32_t link = req->link;
+    uint32_t ms = req->ms;
+    free(req);
     vTaskDelay(pdMS_TO_TICKS(ms));
-    if (s_conn_handle != BLE_HS_CONN_HANDLE_NONE) {
-        ESP_LOGI(TAG, "delayed disconnect after %lu ms", (unsigned long)ms);
+    if (link != 0 && atomic_load(&s_link_id) == link
+        && s_conn_handle != BLE_HS_CONN_HANDLE_NONE) {
+        ESP_LOGI(TAG, "delayed disconnect link=%lu after %lu ms",
+                 (unsigned long)link, (unsigned long)ms);
         ble_gap_terminate(s_conn_handle, BLE_ERR_REM_USER_CONN_TERM);
     }
     stack_monitor_record(NULL);
     vTaskDelete(NULL);
 }
 
-void ble_server_delayed_disconnect(uint32_t ms) {
-    xTaskCreate(delayed_disconnect_task, "ble_dc",
-                2048, (void *)(uintptr_t)ms, 4, NULL);
+uint32_t ble_server_link(void) {
+    return atomic_load(&s_link_id);
+}
+
+void ble_server_delayed_disconnect(uint32_t link, uint32_t ms) {
+    if (link == 0) return;
+    delayed_dc_arg_t *req = malloc(sizeof(*req));
+    if (!req) return;
+    req->link = link;
+    req->ms = ms;
+    if (xTaskCreate(delayed_disconnect_task, "ble_dc",
+                    2048, req, 4, NULL) != pdPASS) {
+        free(req);
+    }
 }
 
 // ---- Command dispatch ------------------------------------------------------
@@ -348,7 +371,7 @@ static void dispatch_command_ex(const uint8_t *data, size_t len, bool decrypted)
         const char *err = link_pairing_decrypt_command(root, &plain);
         if (err) {
             ble_server_send_status(err);
-            ble_server_delayed_disconnect(300);
+            ble_server_delayed_disconnect(ble_server_link(), 300);
         } else if (plain) {
             dispatch_command_ex((const uint8_t *)plain, strlen(plain), true);
             mbedtls_platform_zeroize(plain, strlen(plain));
@@ -372,7 +395,7 @@ static void dispatch_command_ex(const uint8_t *data, size_t len, bool decrypted)
         } else {
             ble_server_send_status("error_pairing_decrypt");
             link_pairing_reset();
-            ble_server_delayed_disconnect(300);
+            ble_server_delayed_disconnect(ble_server_link(), 300);
         }
     } else if (decrypted && is_sensitive_setup_action(act)
                && !link_pairing_session_confirmed()) {
@@ -902,9 +925,13 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg) {
             if (s_shutting_down) break;
             if (event->connect.status == 0) {
                 s_conn_handle = event->connect.conn_handle;
+                uint32_t next = atomic_fetch_add(&s_link_seq, 1) + 1;
+                if (next == 0) next = atomic_fetch_add(&s_link_seq, 1) + 1;
+                atomic_store(&s_link_id, next);
                 s_advertising_active = false;
                 s_plaintext_status_blocked = false;
-                ESP_LOGI(TAG, "connected conn_handle=%d", s_conn_handle);
+                ESP_LOGI(TAG, "connected conn_handle=%d link=%lu",
+                         s_conn_handle, (unsigned long)next);
             } else {
                 s_advertising_active = false;
                 ESP_LOGI(TAG, "connect failed status=%d", event->connect.status);
@@ -914,6 +941,7 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg) {
         case BLE_GAP_EVENT_DISCONNECT:
             ESP_LOGI(TAG, "disconnect reason=%d", event->disconnect.reason);
             s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+            atomic_store(&s_link_id, 0);
             s_subscribed = false;
             s_mtu = 23;
             s_advertising_active = false;
