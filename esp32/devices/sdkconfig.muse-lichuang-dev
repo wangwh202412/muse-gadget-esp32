@@ -86,6 +86,11 @@ CONFIG_MUSE_KOMARI_URL=""
 # can point it at a self-hosted server; stored in NVS).
 CONFIG_MUSE_XIAOZHI_PAGE=y
 
+# Internet radio page (yoRadio-style, 320x240 landscape): HTTP/HTTPS MP3 live
+# streams, ICY metadata, 20-band tricolor VU meter, TF custom playlists.
+CONFIG_MUSE_RADIO_PAGE=y
+CONFIG_LV_FONT_MONTSERRAT_12=y
+
 # Xiaozhi tasks run with PSRAM stacks: internal RAM on this board is
 # nearly exhausted by the stock firmware.
 CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y

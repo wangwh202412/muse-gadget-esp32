@@ -1006,6 +1006,15 @@ endif
           service by default, or a self-hosted xiaozhi-esp32-server;
           Settings -> Xiaozhi changes it (stored in NVS).
 
+    config MUSE_RADIO_PAGE
+        bool "Internet radio page"
+        depends on MUSE_HOME_PAGE
+        default n
+        help
+          Adds a yoRadio-style internet radio tile with 45 built-in MP3
+          streams, ICY metadata, 20-band tricolor VU meter, and optional
+          TF card playlist (/sdcard/radio.txt or /sdcard/radio.m3u).
+
     config MUSE_XIAOZHI_OTA_URL
         string "Xiaozhi OTA URL (first-run default)"
         depends on MUSE_XIAOZHI_PAGE

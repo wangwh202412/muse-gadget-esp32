@@ -56,6 +56,9 @@
 #endif
 #if CONFIG_MUSE_LICHUANG_SD
 #include "muse_tf.h"
+#if CONFIG_MUSE_RADIO_PAGE
+#include "muse_radio.h"
+#endif
 #endif
 #include "muse_link.h"
 #include "muse_mem.h"
@@ -166,6 +169,9 @@ static lv_obj_t *s_xiaozhi;
 #if CONFIG_MUSE_LICHUANG_SD
 static lv_obj_t *s_tf;
 #endif
+#if CONFIG_MUSE_RADIO_PAGE
+static lv_obj_t *s_radio;
+#endif
 
 static void update_tileview_swipe(void)
 {
@@ -188,6 +194,9 @@ static void tile_changed_cb(lv_event_t *e)
 #endif
 #if CONFIG_MUSE_LICHUANG_SD
     muse_tf_set_active(lv_tileview_get_tile_active(tv) == s_tf);
+#endif
+#if CONFIG_MUSE_RADIO_PAGE
+    muse_radio_set_active(lv_tileview_get_tile_active(tv) == s_radio);
 #endif
 #if CONFIG_MUSE_LATEST_REPLY
     muse_latest_reply_set_visible(lv_tileview_get_tile_active(tv) == muse_latest_reply_tile());
@@ -231,12 +240,11 @@ static lv_obj_t *s_komari;
 #else
 #define PAGE_DOTS_BASE 2
 #endif
-/* The TF tile (CONFIG_MUSE_LICHUANG_SD) adds one more page. */
-#if CONFIG_MUSE_LICHUANG_SD
-#define PAGE_DOTS (PAGE_DOTS_BASE + 1)
-#else
-#define PAGE_DOTS PAGE_DOTS_BASE
-#endif
+/* Extra tiles after the face: TF (CONFIG_MUSE_LICHUANG_SD) and Radio (CONFIG_MUSE_RADIO_PAGE). */
+#define PAGE_DOTS_EXTRA (0 \
+    + (CONFIG_MUSE_LICHUANG_SD ? 1 : 0) \
+    + (CONFIG_MUSE_RADIO_PAGE ? 1 : 0))
+#define PAGE_DOTS (PAGE_DOTS_BASE + PAGE_DOTS_EXTRA)
 static lv_obj_t *s_dots[PAGE_DOTS];
 static lv_obj_t *s_wifi_icon;
 static lv_obj_t *s_ble_icon;
@@ -1605,17 +1613,16 @@ static void build_screen(void)
 #else
 #define TF_COL 1
 #endif
+        int cur_col = TF_COL;
 #if CONFIG_MUSE_LICHUANG_SD
-        s_tf = lv_tileview_add_tile(s_tv, TF_COL, 0, LV_DIR_HOR);
+        s_tf = lv_tileview_add_tile(s_tv, cur_col++, 0, LV_DIR_HOR);
         muse_tf_build(s_tf);
 #endif
-        s_settings = lv_tileview_add_tile(s_tv,
-#if CONFIG_MUSE_LICHUANG_SD
-            TF_COL + 1,
-#else
-            TF_COL,
+#if CONFIG_MUSE_RADIO_PAGE
+        s_radio = lv_tileview_add_tile(s_tv, cur_col++, 0, LV_DIR_HOR);
+        muse_radio_build(s_radio);
 #endif
-            0, LV_DIR_LEFT);
+        s_settings = lv_tileview_add_tile(s_tv, cur_col, 0, LV_DIR_LEFT);
 #undef TF_COL
 #if CONFIG_MUSE_HOME_PAGE
         lv_tileview_set_tile(s_tv, s_home, LV_ANIM_OFF);
@@ -2230,27 +2237,38 @@ static void update_chrome(float now)
         bool subpage = muse_settings_ui_in_subpage();
         s_swipe_enabled = !page || !subpage;
         update_tileview_swipe();
-        bool hide_dots = page && subpage;
+        lv_obj_t *act_tile = lv_tileview_get_tile_active(s_tv);
+        bool on_radio = false;
+#if CONFIG_MUSE_RADIO_PAGE
+        on_radio = (act_tile == s_radio);
+#endif
+        bool hide_dots = (page && subpage) || on_radio;
 #if CONFIG_MUSE_LATEST_REPLY
-        int selected = page ? 2 : lv_tileview_get_tile_active(s_tv) == s_face ? 1 : 0;
+        int selected = page ? 2 : act_tile == s_face ? 1 : 0;
 #elif CONFIG_MUSE_HOME_PAGE
+        int selected = 0;
+        int idx = 0;
+        if (act_tile == s_home) selected = idx;
+        idx++;
+#if CONFIG_MUSE_KOMARI_PAGE
+        if (act_tile == s_komari) selected = idx;
+        idx++;
+#endif
 #if CONFIG_MUSE_XIAOZHI_PAGE
+        if (act_tile == s_xiaozhi) selected = idx;
+        idx++;
+#endif
+        if (act_tile == s_face) selected = idx;
+        idx++;
 #if CONFIG_MUSE_LICHUANG_SD
-        int selected = page ? 5 : lv_tileview_get_tile_active(s_tv) == s_face ? 3 :
-                       lv_tileview_get_tile_active(s_tv) == s_tf ? 4 :
-                       lv_tileview_get_tile_active(s_tv) == s_xiaozhi ? 2 :
-                       lv_tileview_get_tile_active(s_tv) == s_komari ? 1 : 0;
-#else
-        int selected = page ? 4 : lv_tileview_get_tile_active(s_tv) == s_face ? 3 :
-                       lv_tileview_get_tile_active(s_tv) == s_xiaozhi ? 2 :
-                       lv_tileview_get_tile_active(s_tv) == s_komari ? 1 : 0;
+        if (act_tile == s_tf) selected = idx;
+        idx++;
 #endif
-#elif CONFIG_MUSE_KOMARI_PAGE
-        int selected = page ? 3 : lv_tileview_get_tile_active(s_tv) == s_face ? 2 :
-                       lv_tileview_get_tile_active(s_tv) == s_komari ? 1 : 0;
-#else
-        int selected = page ? 2 : lv_tileview_get_tile_active(s_tv) == s_face ? 1 : 0;
+#if CONFIG_MUSE_RADIO_PAGE
+        if (act_tile == s_radio) selected = idx;
+        idx++;
 #endif
+        if (page) selected = idx;
 #else
         int selected = page;
 #endif

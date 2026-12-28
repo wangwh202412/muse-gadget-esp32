@@ -83,6 +83,9 @@ if(CONFIG_MUSE_ENABLED)
         list(APPEND srcs "muse_tf_media.c")   # on-device JPEG viewer + MP3 player
         list(APPEND srcs "muse_png.c")   # streamed PNG decoder (muse_tf_media.c)
     endif()
+    if(CONFIG_MUSE_RADIO_PAGE)
+        list(APPEND srcs "muse_radio.c")
+    endif()
     if(CONFIG_MUSE_HATCH)
         list(APPEND srcs "muse_chat.c" "muse_account_api.c" "muse_chat_session.cpp" "muse_options_json.c")
         list(APPEND embed "test_reply.mp3")   # muse_hatch_mp3_selftest
