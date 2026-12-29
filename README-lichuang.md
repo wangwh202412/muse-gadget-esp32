@@ -35,6 +35,14 @@
 - **Volcano TTS**：火山引擎 / 豆包 `seed-tts-2.0` 在线流式 TTS；当前固定音色为 `zh_female_xiaohe_uranus_bigtts`。API Key 从设备的密码式输入框保存到本机 NVS，源码、构建配置与串口日志均不保存或输出它。
 - 选择 Volcano TTS 但未保存 API Key 时，回复会自动回退到本地 `xiaole`。
 
+## v1.4.3 升级内容（2026-12-29）
+
+`v1.4.3` 修复了使用本地中文 TTS（ESP-SR `xiaole`）时 Muse 对话 1–2 轮触发断言重启的问题：
+
+- **根因**（串口回溯 + 反汇编定位）：预编译库 `libesp_tts_chinese.a`（`xiaole_20220719`）的 `esp_tts_parser_chinese_symbol()` 在遇到中文问号 **`？`（`U+FF1F`）** 或全角点号 **`．`（`U+FF0E`）** 时传给 `esp_get_syll_index()` 的字符串写成了 **`"long"`**（而日志打印 `"long pause"`），查表返回 `-1` 后在 `esp_tts_utt_append`（`esp_tts_parser.c:93`）触发 `assert(syll_idx >= 0)` 整机重启。
+- **修复**（`7c561a8`）：在 `muse_chat_session.cpp` 送入 `esp_tts_parse_chinese()` 前将 `U+FF1F` / `U+FF0E` 映射为 `U+FF0C`（`，`，`short pause`），保留自然停顿；注：因 `esp_tts_utt_append` 与调用方位于同一 `.o` 目标文件内，不使用无效的 `ld --wrap`。
+- **实测**：连续多轮含中文问号回复均正常播报无重启；同时验证 `v1.4.2` Light Sleep 在电池息屏期间达 **`screen_off=22.9%` / `slept=18.3%`（约 80% 睡眠率，`sleeps=324`）**。
+
 ## v1.4.2 升级内容（2026-12-29）
 
 `v1.4.2` 重点引入电池供电自动 Light Sleep 续航优化，并完善唤醒体验与页面停留策略：
