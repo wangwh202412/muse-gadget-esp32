@@ -38,6 +38,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#include "muse_state.h"
 
 static const char *TAG = "muse_agy";
 
@@ -593,7 +594,7 @@ static void render_ui(void)
 static void ui_timer_cb(lv_timer_t *t)
 {
     (void)t;
-    if (!s_active) return;
+    if (!s_active || muse_state_asleep()) return;
     if (s_dirty) {
         s_dirty = false;
         render_ui();
@@ -789,7 +790,7 @@ void muse_agy_set_active(bool active)
     if (active) {
         s_dirty = true;
         if (s_ui_timer) lv_timer_resume(s_ui_timer);
-        if (s_url[0] && !s_fetching &&
+        if (s_url[0] && !s_fetching && !muse_state_asleep() &&
             (s_last_attempt_ms == 0 || now_ms() - s_last_attempt_ms >= AGY_REFRESH_MS)) {
             muse_agy_refresh();
         }

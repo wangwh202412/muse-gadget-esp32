@@ -75,6 +75,12 @@
 #if CONFIG_MUSE_WATCHER_CAMERA
 #include "boards/watcher_camera.h"
 #endif
+#if CONFIG_MUSE_RADIO_PAGE
+#include "muse_radio.h"
+#endif
+#if CONFIG_MUSE_LICHUANG_SD
+#include "muse_tf_media.h"
+#endif
 
 static atomic_uint s_touch_talk_events;
 
@@ -406,12 +412,18 @@ static void talk_input(unsigned ev, bool can_confirm)
             swallow = true;
         } else if (muse_state_asleep()) {
             set_asleep(false, muse_board->talk_button);
+#if CONFIG_MUSE_BOARD_LICHUANG_DEV
+            /* BOOT is the only GPIO wake key on Lichuang (POWER is hardware-only
+             * on AK8052), so treat a waking press purely as wake and swallow it. */
+            swallow = true;
+#else
             if (voice) {
                 post(MUSE_PTT_DOWN, true);
                 talk_down = true;
             } else {
                 swallow = true;
             }
+#endif
         } else if (muse_menu_is_open()) {
             muse_state_poke();
             if (!muse_board->keyboard) muse_menu_key(MUSE_MENU_SELECT);
@@ -640,6 +652,12 @@ static bool update_power(void)
     /* The viewer needs LVGL timers even while the physical screen is dark. */
     pause = pause && !muse_mirror_connected();
 #endif
+#if CONFIG_MUSE_RADIO_PAGE
+    pause = pause && !muse_radio_is_busy();
+#endif
+#if CONFIG_MUSE_LICHUANG_SD
+    pause = pause && !muse_tf_media_is_busy();
+#endif
     bool want_low = pause && !muse_console_host();
     if (pause == paused && want_low == s_cpu_low) {
         return paused;
@@ -853,7 +871,17 @@ static void input_task(void *arg)
             }
         }
 
+        bool was_paused = paused;
         paused = update_power();
+        if (was_paused && !paused) {
+            /* Refresh power immediately on wake so the first frame isn't stale. */
+            powered = now;
+            muse_power_t p = { .battery_pct = -1 };
+            if (muse_board->read_power && muse_board->read_power(&p) == ESP_OK) {
+                muse_state_set_power(&p);
+                muse_battery_note_power(&p, muse_state_on_battery());
+            }
+        }
         bool napping = update_wifi_nap(now, paused);
         muse_battery_note_state(muse_state_asleep(), s_cpu_low);
         /* Paused, anything but a button (a pairing prompt, an image) is

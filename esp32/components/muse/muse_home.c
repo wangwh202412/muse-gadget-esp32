@@ -848,7 +848,7 @@ static void wx_task(void *arg)
      * hold the first fetch until the herd has passed. */
     vTaskDelay(pdMS_TO_TICKS(8000));
     for (;;) {
-        if (!muse_wifi_connected()) {
+        if (!muse_wifi_connected() || (muse_state_asleep() && !s_city_changed)) {
             vTaskDelay(pdMS_TO_TICKS(2000));
             continue;
         }

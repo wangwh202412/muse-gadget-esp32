@@ -112,7 +112,7 @@ static const char *TAG = "board";
 #define SY6302_READ_LEN  16   /* 0x00..0x0F (status at 0x0E, fallback V at 0x00) */
 #define SY6302_R_MOHM    118  /* calibrated cell + protection + path DC resistance */
 #define SY6302_IR_MAX_MV 150  /* clamp IR compensation against transient glitches */
-#define SY6302_IDLE_MA   25
+#define SY6302_IDLE_MA   0    /* light-sleep discharge is small & negative; never mark as USB */
 
 #define TALK_GPIO GPIO_NUM_0  /* BOOT button */
 
@@ -339,6 +339,24 @@ static void panel_sleep(bool sleep)
     esp_lcd_panel_disp_sleep(s_panel, sleep);   /* SLPIN/SLPOUT; GRAM is kept */
 }
 
+static void display_pause(bool pause)
+{
+    if (pause) {
+        /* Stop LVGL timers and FT6336 I2C polling while dark on battery.
+         * Do NOT write FT6336 hibernate (0xA5=0x03): it has no standalone
+         * RST pin (shared with the panel), so it could not wake over I2C. */
+        esp_lv_adapter_pause(-1);
+        pca9557_set(PCA9557_PA_EN, false);
+    } else {
+        esp_lv_adapter_resume();
+    }
+}
+
+static void wait_buttons(int timeout_ms)
+{
+    muse_gpio_buttons_wait((muse_gpio_button_t *const[]){ &s_talk }, 1, timeout_ms);
+}
+
 /* ES8311 plays, ES7210 records, over one duplex I2S bus. The amp's
  * enable is not a GPIO: it is PCA9557 P1, driven from audio_power. */
 static esp_err_t audio_init(esp_codec_dev_handle_t *spk, esp_codec_dev_handle_t *mic)
@@ -533,10 +551,12 @@ static const muse_board_t s_board = {
     .display_unlock = esp_lv_adapter_unlock,
     .set_brightness = set_brightness,
     .panel_sleep = panel_sleep,
+    .display_pause = display_pause,
     .audio_init = audio_init,
     .audio_power = audio_power,
     .mic_slot = 0,              /* MIC1; MIC2 is the second mic, MIC3 the unused reference */
     .poll_buttons = poll_buttons,
+    .wait_buttons = wait_buttons,
     .read_power = read_power,
     .power_off = power_off,
 };

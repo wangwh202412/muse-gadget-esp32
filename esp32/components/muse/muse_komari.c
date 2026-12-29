@@ -52,6 +52,7 @@
 
 #include "komari_flags.h"
 #include "muse_lang.h"
+#include "muse_state.h"
 #include "muse_wifi.h"
 #include "muse_input.h"
 
@@ -736,7 +737,7 @@ static void km_task(void *arg)
      * (-0x008D) against the Link connects. */
     vTaskDelay(pdMS_TO_TICKS(14000));
     for (;;) {
-        if (!muse_wifi_connected() || !s_url[0]) {
+        if (!muse_wifi_connected() || !s_url[0] || (muse_state_asleep() && !s_refetch)) {
             vTaskDelay(pdMS_TO_TICKS(2000));
             continue;
         }
