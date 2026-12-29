@@ -2859,15 +2859,7 @@ static void frame_tick(lv_timer_t *timer)
         s_last_mode = mode;
     }
 #if CONFIG_MUSE_HOME_PAGE
-    /* Idle on the face for a while: drift back to the home page. Not
-     * while a reply is up for reading, an image is shown or a menu is
-     * open; sleep itself is update_sleep()'s business, just below. */
-    if (s_home && mode == MUSE_MODE_IDLE &&
-        !s_image_dsc.data && !muse_menu_is_open() &&
-        lv_tileview_get_tile_active(s_tv) == s_face &&
-        muse_state_idle_secs() > 45.0f) {
-        lv_tileview_set_tile(s_tv, s_home, LV_ANIM_ON);
-    }
+    /* Auto-return from Face to Home disabled: stay on the page the user chose. */
 #endif
     if (update_sleep()) {
         return;

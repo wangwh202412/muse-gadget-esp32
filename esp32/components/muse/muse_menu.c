@@ -62,7 +62,6 @@ static const char *TAG = "muse_menu";
 #define FONT_COMPACT (&lv_font_montserrat_14)
 #endif
 
-#define IDLE_CLOSE_S 30.0f      /* back to the face if left alone */
 #define REFRESH_S 0.25f
 
 /*
@@ -187,7 +186,6 @@ static int s_shown_sel = -1;
 static int s_first;             /* top visible row */
 static int s_visible_rows;
 static int s_row_h;
-static float s_last_key;
 static float s_next_refresh;
 static int64_t s_batt_shown_us;   /* the battery page reads the PM stats, so once a second */
 
@@ -785,14 +783,9 @@ bool muse_menu_tick(float now)
     }
     uint8_t k;
     while (xQueueReceive(s_keys, &k, 0) == pdTRUE) {
-        s_last_key = now;
         handle((muse_menu_key_t)k);
     }
     if (s_view == VIEW_CLOSED) {
-        return false;
-    }
-    if (now - s_last_key > IDLE_CLOSE_S) {
-        muse_menu_close();
         return false;
     }
     if (now >= s_next_refresh) {
