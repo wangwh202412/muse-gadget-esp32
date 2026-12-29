@@ -2379,9 +2379,26 @@ static bool volcano_speak(const char *text, int msg_idx, uint32_t gen)
 }
 
 #if CONFIG_MUSE_TTS_LOCAL
-/* ESP-TTS produces 16-kHz mono PCM, exactly the format consumed by s_out. */
-static bool local_speak(const char *text, int msg_idx, uint32_t gen)
+/* Espressif's prebuilt libesp_tts_chinese.a (xiaole_20220719) passes "long"
+ * instead of "long pause" to esp_get_syll_index() for U+FF1F ('？') and
+ * U+FF0E ('．') inside esp_tts_parser_chinese_symbol(), then aborts on
+ * assert(syll_idx >= 0) in esp_tts_utt_append (intra-object call, so
+ * ld --wrap cannot intercept it). Map both to U+FF0C ('，', short pause)
+ * before parsing so questions keep a natural pause without crashing. */
+static void local_tts_sanitize(char *text)
 {
+    for (unsigned char *p = reinterpret_cast<unsigned char *>(text); *p; p++) {
+        if (p[0] == 0xEF && p[1] == 0xBC && (p[2] == 0x9F || p[2] == 0x8E)) {
+            p[2] = 0x8C;   /* ？ / ． -> ， (short pause) */
+            p += 2;
+        }
+    }
+}
+
+/* ESP-TTS produces 16-kHz mono PCM, exactly the format consumed by s_out. */
+static bool local_speak(char *text, int msg_idx, uint32_t gen)
+{
+    local_tts_sanitize(text);
     if (!s_local_tts || !esp_tts_parse_chinese(s_local_tts, text)) {
         return false;
     }
