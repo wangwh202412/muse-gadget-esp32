@@ -407,10 +407,17 @@ static size_t local_tts_sanitize(const char *src, char *dst, size_t dst_max)
             uint32_t cp = ((uint32_t)(c & 0x0F) << 12) |
                           ((uint32_t)(s[1] & 0x3F) << 6) |
                           (uint32_t)(s[2] & 0x3F);
-            /* Keep CJK Unified Ideographs + CJK/fullwidth punctuation only. */
-            if ((cp >= 0x4E00 && cp <= 0x9FFF) ||
-                (cp >= 0x3000 && cp <= 0x303F) ||
-                (cp >= 0xFF00 && cp <= 0xFFEF)) {
+            /* Keep CJK Unified Ideographs + CJK/fullwidth punctuation only.
+             * Map U+FF1F ('？') and U+FF0E ('．') to U+FF0C ('，', short pause):
+             * libesp_tts_chinese.a (xiaole_20220719) passes "long" instead of
+             * "long pause" and aborts on assert(syll_idx >= 0) otherwise. */
+            if (cp == 0xFF1F || cp == 0xFF0E) {
+                dst[w++] = (char)0xEF;
+                dst[w++] = (char)0xBC;
+                dst[w++] = (char)0x8C;
+            } else if ((cp >= 0x4E00 && cp <= 0x9FFF) ||
+                       (cp >= 0x3000 && cp <= 0x303F) ||
+                       (cp >= 0xFF00 && cp <= 0xFFEF)) {
                 dst[w++] = (char)s[0];
                 dst[w++] = (char)s[1];
                 dst[w++] = (char)s[2];
