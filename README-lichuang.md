@@ -35,6 +35,25 @@
 - **Volcano TTS**：火山引擎 / 豆包 `seed-tts-2.0` 在线流式 TTS；当前固定音色为 `zh_female_xiaohe_uranus_bigtts`。API Key 从设备的密码式输入框保存到本机 NVS，源码、构建配置与串口日志均不保存或输出它。
 - 选择 Volcano TTS 但未保存 API Key 时，回复会自动回退到本地 `xiaole`。
 
+## v1.4.2 升级内容（2026-12-29）
+
+`v1.4.2` 重点引入电池供电自动 Light Sleep 续航优化，并完善唤醒体验与页面停留策略：
+
+1. **电池自动 Light Sleep 与后台省电**（`65203b6`）
+   - 在 `sdkconfig.muse-lichuang-dev` 开启 `CONFIG_PM_ENABLE`、`CONFIG_FREERTOS_USE_TICKLESS_IDLE`、`CONFIG_BT_CTRL_MODEM_SLEEP`、`CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION`、`CONFIG_PM_LIGHT_SLEEP_CALLBACKS`、`CONFIG_PM_PROFILING`；关闭 `PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP`（省 `8.5 KB` 内部 RAM）与 `ESP_SLEEP_GPIO_RESET_WORKAROUND`（防 GPIO42 反相背光与功放脚浮空）。
+   - `board_lichuang_dev.c` 新增 `display_pause()`（仅暂停 LVGL 定时器与 FT6336 I2C 轮询，同时关闭 `PCA9557_PA_EN` 功放；**不**发送因无独立 RST 脚而无法唤醒的 `0xA5=0x03` 深睡指令）与 `wait_buttons()`（`BOOT` / `GPIO0` 中断唤醒）。
+   - 电池息屏且媒体/语音空闲时进入自动 Light Sleep，2 分钟后进入 Wi-Fi nap 断开 Wi-Fi；`muse_input.c` 在网络收音机或 TF 卡媒体忙碌时不进休眠。
+   - `muse_home.c`、`muse_komari.c`、`muse_agy.c` 在息屏期间暂停后台 HTTP 轮询。
+   - 实测开机 `muse: ready` 内部 RAM 剩 **`39,907 B`**（较无 PM 仅多占约 `5 KB`），`>nap` 全链路正常。
+
+2. **唤醒体验修复**（`65203b6`）
+   - `SY6302_IDLE_MA` 设为 `0`（避免轻睡眠低放电电流被误判为 USB 在线而闪现绿色充电闪电），并在唤醒瞬间立即刷新 `read_power()`。
+   - 立创板上 `POWER` 键仅连接硬件自锁芯片 `AK8052`，未接 ESP32 GPIO；因此在息屏状态下按 `BOOT` 改为**纯唤醒并吞掉按下+松开**，不会误触发 Muse 对话。
+
+3. **取消自动返回主页/菜单**（`ee6f86d`）
+   - 移除 `muse_ui.c` 中 Face 页空闲 `45 s` 自动滑回 Home 的逻辑。
+   - 移除 `muse_menu.c` 中弹窗菜单 `30 s`（`IDLE_CLOSE_S`）自动关闭回 Face 的逻辑。
+
 ## v1.4.1 升级内容（2026-12-28）
 
 `v1.4.1` 为 `v1.4.0` 的电源与电量计专项修复版本，通过 NVS 持久化采集充/放电 64 字节全寄存器对比，彻底定位并修复了 `SY6302` 的全部显示异常：

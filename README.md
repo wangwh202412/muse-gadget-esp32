@@ -6,7 +6,7 @@
 
 | 分支 | 开发板 | 屏幕 | 状态 / 版本 | 说明文档 |
 |---|---|---|---|---|
-| **`main` / `lichuang`** | 立创·实战派 / Szpi ESP32-S3 | 320×240 横屏 ST7789 | [v1.4.1](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.1) | [README-lichuang.md](README-lichuang.md) |
+| **`main` / `lichuang`** | 立创·实战派 / Szpi ESP32-S3 | 320×240 横屏 ST7789 | [v1.4.2](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.2) | [README-lichuang.md](README-lichuang.md) |
 | **`waveshare-2.16`** | Waveshare ESP32-S3-Touch-AMOLED-2.16 | 480×480 AMOLED | 源码同步（含赛博鱼缸 / 自动旋转） | 切换分支查看 `README-waveshare-216.md` |
 
 - 默认分支板卡 ID：`lichuang_dev`（ESP32-S3R8，**16 MiB Flash + 8 MiB Octal PSRAM**）
@@ -32,6 +32,12 @@
 
 当前选择会在菜单中显示对勾，Settings 根目录也会显示正在使用的引擎。Volcano API Key 通过密码式输入框保存到**设备本机 NVS**；不会写入源码、构建配置、串口日志或 Git。未设置 Key 时选择 Volcano 会自动回退到本地语音。
 
+## v1.4.2 升级重点（2026-12-29）
+
+- **电池自动 Light Sleep 与续航优化**：移植微雪 2.16 电源管理配置（`PM_ENABLE`、`TICKLESS_IDLE`、`BT_CTRL_MODEM_SLEEP`、`USJ_NO_AUTO_LS_ON_CONNECTION`，关闭 `PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP` 与 `ESP_SLEEP_GPIO_RESET_WORKAROUND`）；新增 `display_pause()`（停 LVGL 与 FT6336 轮询、关功放 `PCA9557_PA_EN`，**不**发无法唤醒的 `0xA5=0x03`）和 `BOOT`（GPIO0）中断唤醒；2 分钟后自动断 Wi-Fi（收音机/TF 媒体播放中不休眠）；息屏暂停天气 / Komari / Antigravity 后台 HTTP 轮询。
+- **唤醒体验修复**：`SY6302_IDLE_MA` 设为 `0` 并在唤醒瞬间立即刷新 `read_power()`，消除不插电唤醒瞬间的绿色充电闪电误显；息屏按 `BOOT` 改为纯唤醒并吞掉按下/松开，不误触发 Muse 对话。
+- **取消自动返回主页**：移除 Face 页空闲 `45 s` 自动滑回 Home 和弹窗菜单 `30 s` 自动关闭逻辑。
+
 ## v1.4.1 升级重点（2026-12-28）
 
 - **SY6302 电量计深度修复**：通过充/放电 64 字节全寄存器对比实测，确认 `0x00..0x01` 在放电时锁死高值、`0x04..0x05` 并非独立电流、`0x08..0x09` 随充电时间漂移、`0x0E` `bit 5` 为充电状态位；现改为单次连读 **`0x3A..0x3D`**（真实有符号电流 `~mA` + 实时端电压 `mV`），按实测等效直流内阻 **`118 mΩ`** 做 `I × R` 开路电压补偿，叠加 `3:1` EMA 滤波与 `±1%` 限速，彻底解决复位丢电量、充电丢闪电和插拔电量跳变（`96% ↔ 89%`）。
@@ -46,6 +52,7 @@
 完整的功能、分区、资源、火山 TTS 设置和限制请见：
 
 - [立创版本完整说明（中文）](README-lichuang.md)
+- [v1.4.2 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.2)
 - [v1.4.1 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.1)
 - [v1.4.0 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.0)
 - [v1.3.0 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.3.0)
