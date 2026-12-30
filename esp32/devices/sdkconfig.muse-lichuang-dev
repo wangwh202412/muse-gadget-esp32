@@ -100,7 +100,8 @@ CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
 
 # Battery power management (ported from waveshare-s3-216): on battery with
 # the screen dark and audio/media idle, drop CPU to XTAL clock and enter
-# automatic light sleep (then Wi-Fi nap after 2 min). BOOT (GPIO0) wakes.
+# automatic light sleep (stay associated in WIFI_PS_MAX_MODEM rather than
+# auto Wi-Fi nap to avoid deep-sleep wake/AK8052 cutoff issues). BOOT wakes.
 CONFIG_PM_ENABLE=y
 CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
 CONFIG_BT_CTRL_MODEM_SLEEP=y
@@ -108,6 +109,8 @@ CONFIG_BT_CTRL_MODEM_SLEEP_MODE_1=y
 CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL=y
 CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP=y
 CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
+# Avoid Octal PSRAM half-sleep wake freezes (XIP from PSRAM).
+# CONFIG_PM_SLP_SPIRAM_HALFSLEEP_ENABLED is not set
 # Keep CPU powered in light sleep (saves 8.5 KB internal RAM for Wi-Fi/TLS).
 # CONFIG_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP is not set
 # Keep GPIO levels in light sleep (LCD_BL GPIO42 is active-low, PCA9557/I2S).

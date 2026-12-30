@@ -698,7 +698,11 @@ static bool update_wifi_nap(TickType_t now, bool paused)
         muse_state_set_as_if_battery(false);
     }
     bool nap = paused && !muse_voice_notes_waiting()
-               && (s_nap_now || (s_cpu_low && now - low_since >= pdMS_TO_TICKS(WIFI_NAP_MS)));
+               && (s_nap_now
+#if !CONFIG_MUSE_BOARD_LICHUANG_DEV
+                   || (s_cpu_low && now - low_since >= pdMS_TO_TICKS(WIFI_NAP_MS))
+#endif
+               );
     if (nap != napping) {
         napping = nap;
         ESP_LOGI(TAG, "Wi-Fi %s", nap ? "napping" : "waking");

@@ -27,12 +27,15 @@ static const char *TAG = "muse_board";
 #define DEBOUNCE_POLL_MS 10     /* the input task's awake poll */
 
 static TaskHandle_t s_waiter;
+static volatile gpio_num_t s_wake_gpio = GPIO_NUM_NC;
 
 /* A button reached the level muse_gpio_buttons_wait() armed. Level-triggered,
  * so off until armed again. */
 static void on_button_line(void *arg)
 {
-    gpio_intr_disable((gpio_num_t)(intptr_t)arg);
+    gpio_num_t gpio = (gpio_num_t)(intptr_t)arg;
+    gpio_intr_disable(gpio);
+    s_wake_gpio = gpio;
     BaseType_t woken = pdFALSE;
     if (s_waiter) {
         vTaskNotifyGiveFromISR(s_waiter, &woken);
@@ -82,6 +85,14 @@ static bool raw_pressed(const muse_gpio_button_t *b)
 unsigned muse_gpio_button_poll(muse_gpio_button_t *b)
 {
     bool raw = raw_pressed(b);
+    if (s_wake_gpio == b->gpio && !b->pressed) {
+        s_wake_gpio = GPIO_NUM_NC;
+        if (!raw && muse_state_asleep()) {
+            /* Short tap finished before the task polled after light sleep. */
+            b->stable = 0;
+            return MUSE_BTN_TALK_PRESS | MUSE_BTN_TALK_RELEASE;
+        }
+    }
     if (raw == b->pressed) {
         b->stable = 0;
         return 0;
@@ -107,6 +118,7 @@ void muse_gpio_buttons_wait(muse_gpio_button_t *const *b, int n, int timeout_ms)
     /* Not cleared first: a stale notification (a line that changed back
      * before the last wait ended) only makes this return early. */
     s_waiter = xTaskGetCurrentTaskHandle();
+    s_wake_gpio = GPIO_NUM_NC;
     esp_sleep_enable_gpio_wakeup();
     for (int i = 0; i < n; i++) {
         /* Wake on the level the button would change to. */
