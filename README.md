@@ -6,8 +6,8 @@
 
 | 分支 | 开发板 | 屏幕 | 状态 / 版本 | 说明文档 |
 |---|---|---|---|---|
-| **`main` / `lichuang`** | 立创·实战派 / Szpi ESP32-S3 | 320×240 横屏 ST7789 | [v1.4.3](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.3) | [README-lichuang.md](README-lichuang.md) |
-| **`waveshare-2.16`** | Waveshare ESP32-S3-Touch-AMOLED-2.16 | 480×480 AMOLED | 源码同步（含赛博鱼缸 / 自动旋转） | 切换分支查看 `README-waveshare-216.md` |
+| **`main` / `lichuang`** | 立创·实战派 / Szpi ESP32-S3 | 320×240 横屏 ST7789 | [v1.4.4](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.4) | [README-lichuang.md](README-lichuang.md) |
+| **`waveshare-2.16`** | Waveshare ESP32-S3-Touch-AMOLED-2.16 | 480×480 AMOLED | [waveshare-2.16-v1.0.1](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/waveshare-2.16-v1.0.1) | 切换分支查看 `README-waveshare-216.md` |
 
 - 默认分支板卡 ID：`lichuang_dev`（ESP32-S3R8，**16 MiB Flash + 8 MiB Octal PSRAM**）
 - 开发环境：**ESP-IDF v6.0.3**
@@ -21,6 +21,32 @@
 - **扩展功能**：首页 5 天天气与自适应 AQI、充电闪电电池显示、Komari 服务器状态、Antigravity 用量与额度、Xiaozhi 语音助手、GC0308 相机、TF 卡浏览/图片/旋转黑胶 MP3 播放器/本地文件服务、yoRadio 网络收音机（45 台）及循环左右滑动。
 - **双回复语音**：本地 ESP32 中文 TTS 与 Volcano / 豆包在线 TTS 可在设备设置中切换。
 
+## 页面预览（截图）
+
+> 所有截图均已脱敏（隐藏真实 Wi-Fi 名称、服务器域名/节点、URL 与 Token；部分页面采用示例数据渲染，实机界面一致）。
+
+### 立创·实战派 ESP32-S3（320×240 横屏）
+
+| 首页 / 天气与电量 | Antigravity 用量与额度 | 网络收音机（yoRadio） |
+| :---: | :---: | :---: |
+| <img src="docs/images/lichuang/home.png" width="260" alt="立创首页" /> | <img src="docs/images/lichuang/antigravity.png" width="260" alt="立创 Antigravity" /> | <img src="docs/images/lichuang/radio.png" width="260" alt="立创收音机" /> |
+
+> 立创分支的 Komari、小智、Muse 表情、TF 黑胶 MP3 播放器与设置页与微雪 2.16 共享同一套 UI 架构，并已按 320×240 横屏完成适配。
+
+### Waveshare ESP32-S3-Touch-AMOLED-2.16（480×480 方屏）
+
+| 首页 / 天气（实机） | Komari 服务器监控 | Antigravity 用量与额度 |
+| :---: | :---: | :---: |
+| <img src="docs/images/waveshare-2.16/home.png" width="240" alt="微雪首页" /> | <img src="docs/images/waveshare-2.16/komari.png" width="240" alt="微雪 Komari" /> | <img src="docs/images/waveshare-2.16/antigravity.png" width="240" alt="微雪 Antigravity" /> |
+
+| 赛博鱼缸 | 小智语音助手 | Muse 表情（实机） |
+| :---: | :---: | :---: |
+| <img src="docs/images/waveshare-2.16/aquarium.png" width="240" alt="微雪赛博鱼缸" /> | <img src="docs/images/waveshare-2.16/xiaozhi.png" width="240" alt="微雪小智" /> | <img src="docs/images/waveshare-2.16/face.png" width="240" alt="微雪 Muse 表情" /> |
+
+| TF 旋转黑胶 MP3 | 网络收音机（yoRadio） | 设置（实机已脱敏） |
+| :---: | :---: | :---: |
+| <img src="docs/images/waveshare-2.16/mp3-player.png" width="240" alt="微雪 MP3 播放器" /> | <img src="docs/images/waveshare-2.16/radio.png" width="240" alt="微雪收音机" /> | <img src="docs/images/waveshare-2.16/settings.png" width="240" alt="微雪设置" /> |
+
 ## 回复语音
 
 进入设备：**Settings → Muse reply voice**。
@@ -31,6 +57,10 @@
 | **Volcano TTS** | 火山引擎 / 豆包 `seed-tts-2.0` 在线流式合成；当前固定标准小何音色 | 在设备输入 API Key |
 
 当前选择会在菜单中显示对勾，Settings 根目录也会显示正在使用的引擎。Volcano API Key 通过密码式输入框保存到**设备本机 NVS**；不会写入源码、构建配置、串口日志或 Git。未设置 Key 时选择 Volcano 会自动回退到本地语音。
+
+## v1.4.4 升级重点（2026-12-30）
+
+- **修复长休眠后按 `BOOT` 无法唤醒（`3cea9ad`）**：在 `on_button_line()` 中锁存 `s_wake_gpio`（确保 poll 前已松开的短按也能被识别），关闭 `CONFIG_PM_SLP_SPIRAM_HALFSLEEP_ENABLED`，并在立创板上禁用自动 `WIFI_NAP_MS`（保留息屏 `display_pause()` + Light Sleep + `WIFI_PS_MAX_MODEM`，避免长时间极端低负载触发 `AK8052` 电源关断）；经整夜待机实测多次唤醒正常。
 
 ## v1.4.3 升级重点（2026-12-29）
 
@@ -56,6 +86,8 @@
 完整的功能、分区、资源、火山 TTS 设置和限制请见：
 
 - [立创版本完整说明（中文）](README-lichuang.md)
+- [v1.4.4 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.4)
+- [waveshare-2.16-v1.0.1 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/waveshare-2.16-v1.0.1)
 - [v1.4.3 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.3)
 - [v1.4.2 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.2)
 - [v1.4.1 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.1)

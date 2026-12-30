@@ -35,6 +35,15 @@
 - **Volcano TTS**：火山引擎 / 豆包 `seed-tts-2.0` 在线流式 TTS；当前固定音色为 `zh_female_xiaohe_uranus_bigtts`。API Key 从设备的密码式输入框保存到本机 NVS，源码、构建配置与串口日志均不保存或输出它。
 - 选择 Volcano TTS 但未保存 API Key 时，回复会自动回退到本地 `xiaole`。
 
+## v1.4.4 升级内容（2026-12-30）
+
+`v1.4.4` 修复了电池供电长时间休眠后按 `BOOT` 键无法唤醒、需长按 `POWER` 重新开机的问题（`3cea9ad`）：
+
+1. **锁存 `BOOT` 唤醒中断**：在 `muse_board.c` 的 `on_button_line()` 回调中锁存 `s_wake_gpio`；若短按在主循环 `poll` 前已完成松开，仍补发 `MUSE_BTN_TALK_PRESS | MUSE_BTN_TALK_RELEASE`，防止丢失唤醒事件。
+2. **关闭 PSRAM 半休眠**：在 `sdkconfig.muse-lichuang-dev` 中关闭 `CONFIG_PM_SLP_SPIRAM_HALFSLEEP_ENABLED`。
+3. **立创板禁用自动 Wi-Fi nap**：在 `muse_input.c` 的 `CONFIG_MUSE_BOARD_LICHUANG_DEV` 下禁用 `WIFI_NAP_MS`（保留 `display_pause()` + 自动 Light Sleep + `WIFI_PS_MAX_MODEM`、最长 1 s 轮询），防止极低负载下触发板上 `AK8052` 电源管理芯片自动关断。
+- **实测**：经过整夜长休眠后多次按 `BOOT` 均能稳定唤醒。
+
 ## v1.4.3 升级内容（2026-12-29）
 
 `v1.4.3` 修复了使用本地中文 TTS（ESP-SR `xiaole`）时 Muse 对话 1–2 轮触发断言重启的问题：
