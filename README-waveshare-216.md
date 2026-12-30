@@ -18,6 +18,26 @@
 - **QMI8658 自动旋转**：对齐 `MADCTL = 0xA0`，支持四向画面与触摸旋转，`Settings` 内提供开关（默认关，NVS 持久化）。
 - **防断连修复与内存优化**：合入 BLE 控制队列修复与 #739、`vm_auth_refresh_task` 重试；`-Os` 编译、`ALWAYSINTERNAL=1024`，Komari / Xiaozhi / Antigravity 大静态 BSS 移入 PSRAM。
 
+## 页面预览（截图）
+
+> 所有截图均已脱敏（隐藏真实 Wi-Fi 名称、服务器域名/节点、URL 与 Token；部分页面采用示例数据渲染，实机界面一致）。
+
+| 首页 / 天气（实机） | Komari 服务器监控 | Antigravity 用量与额度 |
+| :---: | :---: | :---: |
+| <img src="docs/images/waveshare-2.16/home.png" width="240" alt="微雪首页" /> | <img src="docs/images/waveshare-2.16/komari.png" width="240" alt="微雪 Komari" /> | <img src="docs/images/waveshare-2.16/antigravity.png" width="240" alt="微雪 Antigravity" /> |
+
+| 赛博鱼缸 | 小智语音助手 | Muse 表情（实机） |
+| :---: | :---: | :---: |
+| <img src="docs/images/waveshare-2.16/aquarium.png" width="240" alt="微雪赛博鱼缸" /> | <img src="docs/images/waveshare-2.16/xiaozhi.png" width="240" alt="微雪小智" /> | <img src="docs/images/waveshare-2.16/face.png" width="240" alt="微雪 Muse 表情" /> |
+
+| TF 旋转黑胶 MP3 | 网络收音机（yoRadio） | 设置（实机已脱敏） |
+| :---: | :---: | :---: |
+| <img src="docs/images/waveshare-2.16/mp3-player.png" width="240" alt="微雪 MP3 播放器" /> | <img src="docs/images/waveshare-2.16/radio.png" width="240" alt="微雪收音机" /> | <img src="docs/images/waveshare-2.16/settings.png" width="240" alt="微雪设置" /> |
+
+## v1.0.1 升级内容（2026-12-30）
+
+- **修复本地中文 TTS 遇到中文问号 `？` / 全角点号 `．` 闪退重启（`0ad84cd7`）**：在 `muse_tts_engine.c` 的 `local_tts_sanitize()` 中将 `U+FF1F` 和 `U+FF0E` 映射为 `U+FF0C`（`，`，`short pause`），规避乐鑫 `libesp_tts_chinese.a`（`xiaole_20220719`）查询 `"long"` 导致的 `assert(syll_idx >= 0)` 崩溃；实机验证通过。
+
 ## 实测资源占用
 
 - **固件大小**：`muse-gadget.bin` = `0x3b1000`（`3.69 MB`），`ota_0`（4 MB）**剩余 `316.0 KB`（8%）**。
