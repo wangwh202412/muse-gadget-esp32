@@ -34,6 +34,10 @@
 | :---: | :---: | :---: |
 | <img src="docs/images/waveshare-2.16/mp3-player.png" width="240" alt="微雪 MP3 播放器" /> | <img src="docs/images/waveshare-2.16/radio.png" width="240" alt="微雪收音机" /> | <img src="docs/images/waveshare-2.16/settings.png" width="240" alt="微雪设置" /> |
 
+## v1.0.2 升级内容（2026-12-31）
+
+- **播放网络收音机 / TF 卡 MP3 期间禁止自动休眠**：在 `muse_input.c` 新增 `media_busy()`（检查 `muse_radio_is_busy()` 与 `muse_tf_media_is_busy()`），同时接入 `check_sleep()`（刷新 `held_seen_us`，停止播放后重新完整计时）和 `update_power()`，防止 2 分钟自动息屏打断播放；已实机刷写验证。
+
 ## v1.0.1 升级内容（2026-12-30）
 
 - **修复本地中文 TTS 遇到中文问号 `？` / 全角点号 `．` 闪退重启（`0ad84cd7`）**：在 `muse_tts_engine.c` 的 `local_tts_sanitize()` 中将 `U+FF1F` 和 `U+FF0E` 映射为 `U+FF0C`（`，`，`short pause`），规避乐鑫 `libesp_tts_chinese.a`（`xiaole_20220719`）查询 `"long"` 导致的 `assert(syll_idx >= 0)` 崩溃；实机验证通过。

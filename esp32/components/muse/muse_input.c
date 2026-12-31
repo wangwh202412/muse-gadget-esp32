@@ -87,6 +87,12 @@
 #endif
 #include "muse_perf.h"
 #include "muse_settings.h"
+#if CONFIG_MUSE_RADIO_PAGE
+#include "muse_radio.h"
+#endif
+#if CONFIG_MUSE_LICHUANG_SD
+#include "muse_tf_media.h"
+#endif
 #if CONFIG_MUSE_UI_THEME
 #include "muse_theme.h"
 #endif
@@ -1229,6 +1235,17 @@ static void watcher_buttons(unsigned ev)
 }
 #endif
 
+static bool media_busy(void)
+{
+#if CONFIG_MUSE_RADIO_PAGE
+    if (muse_radio_is_busy()) return true;
+#endif
+#if CONFIG_MUSE_LICHUANG_SD
+    if (muse_tf_media_is_busy()) return true;
+#endif
+    return false;
+}
+
 /* A pairing prompt wakes the screen and keeps it on; otherwise idle sleeps. */
 static void check_sleep(void)
 {
@@ -1270,7 +1287,8 @@ static void check_sleep(void)
      * runs from there. */
     static int64_t held_seen_us;
     bool turn = mode == MUSE_MODE_LISTENING || mode == MUSE_MODE_THINKING || mode == MUSE_MODE_SPEAKING;
-    if ((turn && muse_state_own_turn()) || muse_voice_reply_holds_panel() || muse_input_charged_hold()) {
+    if ((turn && muse_state_own_turn()) || muse_voice_reply_holds_panel() || muse_input_charged_hold()
+        || media_busy()) {
         held_seen_us = now;
         return;
     }
@@ -1370,7 +1388,7 @@ static bool update_power(void)
 {
     static bool paused;
     bool pause = muse_board->display_pause && muse_state_on_battery() && muse_state_asleep()
-                 && muse_ui_dark() && muse_voice_resting();
+                 && muse_ui_dark() && muse_voice_resting() && !media_busy();
 #if CONFIG_MUSE_MIRROR
     /* The viewer needs LVGL timers even while the physical screen is dark. */
     pause = pause && !muse_mirror_connected();
