@@ -35,6 +35,20 @@
 - **Volcano TTS**：火山引擎 / 豆包 `seed-tts-2.0` 在线流式 TTS；当前固定音色为 `zh_female_xiaohe_uranus_bigtts`。API Key 从设备的密码式输入框保存到本机 NVS，源码、构建配置与串口日志均不保存或输出它。
 - 选择 Volcano TTS 但未保存 API Key 时，回复会自动回退到本地 `xiaole`。
 
+## v1.4.5 升级内容（2026-12-31）
+
+`v1.4.5` 包含休眠防闪屏、免 `BOOT` 键触屏唤醒与小智对话按钮，以及媒体播放防自动休眠：
+
+1. **修复休眠瞬间背光闪烁**（`board_lichuang_dev.c`）：
+   - 背光 `bl_timer` 时钟源从 `LEDC_AUTO_CLK`（ESP32-S3 默认优先选中 `APB_CLK`）切换至 `LEDC_USE_XTAL_CLK`，避免降频与 Light Sleep 门控时钟造成抖动。
+   - `set_brightness(0)` 时直接 `ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 1)` 并 `gpio_hold_en(LCD_BL)`，消除低电平有效背光 `1023/1024` 占空比毛刺；开机与 `pct > 0` 时先 `gpio_hold_dis(LCD_BL)` 再恢复 PWM。
+   - `panel_sleep(true)` 先发 `DISPOFF` 再发 `SLPIN`，唤醒时先 `SLPOUT` 再 `DISPON`。
+2. **新增免 `BOOT` 键触屏方案**（`board_lichuang_dev.c`、`muse_xiaozhi.c`）：
+   - 电池息屏休眠期间在 `wait_buttons()` 中每 `200 ms` 轮询 FT6336 `TD_STATUS`（等待松手后唤醒，防误触下层控件），即使物理 `BOOT` 按键损坏也可轻点屏幕唤醒。
+   - 小智页面右上角新增「开始对话 / 结束对话」圆形胶囊按钮，并同步更新底部提示文字。
+3. **媒体播放期间禁止自动休眠**（`muse_input.c`）：
+   - 在 `check_sleep()` 中增加 `muse_radio_is_busy()` 和 `muse_tf_media_is_busy()` 检查，修复播放网络收音机 / TF 卡 MP3 或看图时被 2 分钟自动休眠切回 Face 页打断的问题；停止或离开页面后恢复正常休眠。
+
 ## v1.4.4 升级内容（2026-12-30）
 
 `v1.4.4` 修复了电池供电长时间休眠后按 `BOOT` 键无法唤醒、需长按 `POWER` 重新开机的问题（`3cea9ad`）：

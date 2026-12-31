@@ -555,6 +555,12 @@ static void check_sleep(void)
         return;
     }
     if (muse_voice_in_call()) return;
+#if CONFIG_MUSE_RADIO_PAGE
+    if (muse_radio_is_busy()) return;
+#endif
+#if CONFIG_MUSE_LICHUANG_SD
+    if (muse_tf_media_is_busy()) return;
+#endif
     int after = muse_settings_sleep_s();
     float mode_t;
     if (after && !muse_state_asleep() && muse_state_mode(&mode_t) == MUSE_MODE_IDLE

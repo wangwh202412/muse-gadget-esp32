@@ -6,8 +6,8 @@
 
 | 分支 | 开发板 | 屏幕 | 状态 / 版本 | 说明文档 |
 |---|---|---|---|---|
-| **`main` / `lichuang`** | 立创·实战派 / Szpi ESP32-S3 | 320×240 横屏 ST7789 | [v1.4.4](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.4) | [README-lichuang.md](README-lichuang.md) |
-| **`waveshare-2.16`** | Waveshare ESP32-S3-Touch-AMOLED-2.16 | 480×480 AMOLED | [waveshare-2.16-v1.0.1](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/waveshare-2.16-v1.0.1) | 切换分支查看 `README-waveshare-216.md` |
+| **`main` / `lichuang`** | 立创·实战派 / Szpi ESP32-S3 | 320×240 横屏 ST7789 | [v1.4.5](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.5) | [README-lichuang.md](README-lichuang.md) |
+| **`waveshare-2.16`** | Waveshare ESP32-S3-Touch-AMOLED-2.16 | 480×480 AMOLED | [waveshare-2.16-v1.0.2](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/waveshare-2.16-v1.0.2) | 切换分支查看 `README-waveshare-216.md` |
 
 - 默认分支板卡 ID：`lichuang_dev`（ESP32-S3R8，**16 MiB Flash + 8 MiB Octal PSRAM**）
 - 开发环境：**ESP-IDF v6.0.3**
@@ -58,6 +58,12 @@
 
 当前选择会在菜单中显示对勾，Settings 根目录也会显示正在使用的引擎。Volcano API Key 通过密码式输入框保存到**设备本机 NVS**；不会写入源码、构建配置、串口日志或 Git。未设置 Key 时选择 Volcano 会自动回退到本地语音。
 
+## v1.4.5 升级重点（2026-12-31）
+
+- **播放 MP3 / 网络收音机期间禁止自动休眠**：在 `check_sleep()` 中加入 `muse_radio_is_busy()` / `muse_tf_media_is_busy()` 检查，修复 2 分钟自动息屏切回 Face 页打断播放的问题（微雪 2.16 `waveshare-2.16-v1.0.2` 同步修复）。
+- **休眠防闪屏**：背光 PWM 时钟从 `LEDC_AUTO_CLK`（APB）切至 `LEDC_USE_XTAL_CLK`，`set_brightness(0)` 改为 `ledc_stop(..., 1)` + `gpio_hold_en(LCD_BL)`，并在 `panel_sleep()` 中补齐 `DISPOFF`/`DISPON` 顺序。
+- **免 `BOOT` 键触屏操作替代**：电池息屏休眠期间每 `200 ms` 轮询 FT6336 `TD_STATUS` 支持轻点屏幕唤醒（防误触抬手后唤醒）；小智页右上角新增「开始对话 / 结束对话」触控胶囊按钮。
+
 ## v1.4.4 升级重点（2026-12-30）
 
 - **修复长休眠后按 `BOOT` 无法唤醒（`3cea9ad`）**：在 `on_button_line()` 中锁存 `s_wake_gpio`（确保 poll 前已松开的短按也能被识别），关闭 `CONFIG_PM_SLP_SPIRAM_HALFSLEEP_ENABLED`，并在立创板上禁用自动 `WIFI_NAP_MS`（保留息屏 `display_pause()` + Light Sleep + `WIFI_PS_MAX_MODEM`，避免长时间极端低负载触发 `AK8052` 电源关断）；经整夜待机实测多次唤醒正常。
@@ -86,6 +92,8 @@
 完整的功能、分区、资源、火山 TTS 设置和限制请见：
 
 - [立创版本完整说明（中文）](README-lichuang.md)
+- [v1.4.5 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.5)
+- [waveshare-2.16-v1.0.2 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/waveshare-2.16-v1.0.2)
 - [v1.4.4 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.4)
 - [waveshare-2.16-v1.0.1 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/waveshare-2.16-v1.0.1)
 - [v1.4.3 Release Notes](https://github.com/wangwh202412/muse-gadget-esp32/releases/tag/v1.4.3)

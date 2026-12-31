@@ -252,6 +252,8 @@ static lv_obj_t *s_status_lbl;
 static lv_obj_t *s_stt_lbl;
 static lv_obj_t *s_reply_lbl;
 static lv_obj_t *s_hint_lbl;
+static lv_obj_t *s_talk_btn;
+static lv_obj_t *s_talk_btn_lbl;
 
 static lv_obj_t *mk_label(lv_obj_t *parent, const lv_font_t *font,
                           uint32_t color, int x, int y)
@@ -314,11 +316,18 @@ static void render(void)
         snprintf(s_shown_reply, sizeof s_shown_reply, "%s", buf);
         set_cjk(s_reply_lbl, buf, &lv_font_montserrat_14);
     }
-    const char *hint = s_state == X_ACTIVE ? "再按 BOOT 结束对话"
-                                           : "按 BOOT 开始和小智对话";
+    bool active = (s_state == X_ACTIVE || s_state == X_CONNECTING);
+    const char *hint = active ? "点击右上角结束对话"
+                              : "点击右上角开始和小智对话";
     if (strcmp(s_shown_hint, hint)) {
         snprintf(s_shown_hint, sizeof s_shown_hint, "%s", hint);
         set_cjk(s_hint_lbl, hint, &lv_font_montserrat_14);
+        if (s_talk_btn && s_talk_btn_lbl) {
+            lv_obj_set_style_bg_color(s_talk_btn,
+                                      lv_color_hex(active ? 0xC62828 : 0x1E6FB8), 0);
+            set_cjk(s_talk_btn_lbl, active ? "结束对话" : "开始对话",
+                    &lv_font_montserrat_14);
+        }
     }
 }
 
@@ -334,6 +343,14 @@ static void xz_tick(lv_timer_t *timer)
     /* Leaving the tile mid-session ends it (BOOT belongs to Muse
      * again on the other pages). The session task polls the flag. */
     render();
+}
+
+static void on_talk_btn(lv_event_t *e)
+{
+    (void)e;
+    if (!s_cmdq) return;
+    cmd_t c = CMD_TOGGLE;
+    xQueueSend(s_cmdq, &c, 0);
 }
 
 /* ---------- input hook: BOOT is Xiaozhi's while this tile shows --- */
@@ -1357,6 +1374,22 @@ void muse_xiaozhi_build(lv_obj_t *tile)
 
     set_cjk(mk_label(content, &lv_font_montserrat_20, COL_TEXT, 12, 10),
             "小智", &lv_font_montserrat_20);
+
+    s_talk_btn = lv_button_create(content);
+    lv_obj_set_pos(s_talk_btn, 196, 8);
+    lv_obj_set_size(s_talk_btn, 112, 30);
+    lv_obj_set_style_radius(s_talk_btn, 15, 0);
+    lv_obj_set_style_bg_color(s_talk_btn, lv_color_hex(0x1E6FB8), 0);
+    lv_obj_set_style_bg_opa(s_talk_btn, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_talk_btn, 0, 0);
+    lv_obj_set_style_shadow_width(s_talk_btn, 0, 0);
+    lv_obj_set_style_pad_all(s_talk_btn, 0, 0);
+    lv_obj_add_event_cb(s_talk_btn, on_talk_btn, LV_EVENT_CLICKED, NULL);
+    s_talk_btn_lbl = lv_label_create(s_talk_btn);
+    lv_obj_set_style_text_font(s_talk_btn_lbl, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(s_talk_btn_lbl, lv_color_hex(COL_TEXT), 0);
+    lv_obj_center(s_talk_btn_lbl);
+    set_cjk(s_talk_btn_lbl, "开始对话", &lv_font_montserrat_14);
 
     s_dot = lv_obj_create(content);
     lv_obj_remove_style_all(s_dot);

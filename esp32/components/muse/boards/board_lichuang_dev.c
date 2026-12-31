@@ -48,6 +48,7 @@
  * - power_off returns ESP_ERR_NOT_SUPPORTED: the board's power key is
  *   a hardware latch (AK8052), no software power-off is verified.
  */
+#include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/i2s_std.h"
 #include "driver/ledc.h"
@@ -65,6 +66,7 @@
 #include "muse_audio.h"
 #include "muse_board.h"
 #include "muse_mem.h"
+#include "muse_state.h"
 
 static const char *TAG = "board";
 
@@ -123,6 +125,7 @@ static i2c_master_dev_handle_t s_gauge_dev;
 static bool s_gauge_logged;
 static esp_lcd_panel_handle_t s_panel;
 static muse_gpio_button_t s_talk;
+static bool s_touch_idle_seen;
 /* PCA9557 output shadow, byte-identical to xiaozhi's Pca9557 ctor
  * (WriteReg(0x01, 0x03)): P0=1, P1=1, P2=0 at boot. P0 is pulled low
  * inside display_start, between panel reset and panel init, exactly
@@ -223,12 +226,13 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 
 static lv_display_t *display_start(lv_indev_t **touch)
 {
+    gpio_hold_dis(LCD_BL);
     const ledc_timer_config_t bl_timer = {
         .speed_mode = LEDC_LOW_SPEED_MODE,
         .duty_resolution = LEDC_TIMER_10_BIT,
         .timer_num = LEDC_TIMER_0,
         .freq_hz = 20000,
-        .clk_cfg = LEDC_AUTO_CLK,
+        .clk_cfg = LEDC_USE_XTAL_CLK,
     };
     const ledc_channel_config_t bl_ch = {
         .gpio_num = LCD_BL,
@@ -240,6 +244,7 @@ static lv_display_t *display_start(lv_indev_t **touch)
     if (ledc_timer_config(&bl_timer) != ESP_OK || ledc_channel_config(&bl_ch) != ESP_OK) {
         return NULL;
     }
+    ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 1);   /* hold active-low BL strictly off */
 
     const spi_bus_config_t bus = {
         .sclk_io_num = LCD_SCLK,
@@ -328,15 +333,32 @@ static bool display_lock(int timeout_ms)
 
 static void set_brightness(int pct)
 {
+    if (pct <= 0) {
+        /* Active-low backlight: stop PWM and hold GPIO42 high so no 1/1024
+         * pulse or APB clock transition can flash the screen in light sleep. */
+        ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 1);
+        gpio_hold_en(LCD_BL);
+        return;
+    }
+    if (pct > 100) {
+        pct = 100;
+    }
     /* Inverted backlight (DISPLAY_BACKLIGHT_OUTPUT_INVERT in xiaozhi):
      * 100% brightness is duty 0. */
+    gpio_hold_dis(LCD_BL);
     ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, (100 - pct) * 1023 / 100);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
 }
 
 static void panel_sleep(bool sleep)
 {
-    esp_lcd_panel_disp_sleep(s_panel, sleep);   /* SLPIN/SLPOUT; GRAM is kept */
+    if (sleep) {
+        esp_lcd_panel_disp_on_off(s_panel, false);
+        esp_lcd_panel_disp_sleep(s_panel, true);    /* SLPIN; GRAM is kept */
+    } else {
+        esp_lcd_panel_disp_sleep(s_panel, false);   /* SLPOUT; GRAM is kept */
+        esp_lcd_panel_disp_on_off(s_panel, true);
+    }
 }
 
 static void display_pause(bool pause)
@@ -345,6 +367,7 @@ static void display_pause(bool pause)
         /* Stop LVGL timers and FT6336 I2C polling while dark on battery.
          * Do NOT write FT6336 hibernate (0xA5=0x03): it has no standalone
          * RST pin (shared with the panel), so it could not wake over I2C. */
+        s_touch_idle_seen = false;
         esp_lv_adapter_pause(-1);
         pca9557_set(PCA9557_PA_EN, false);
     } else {
@@ -354,7 +377,36 @@ static void display_pause(bool pause)
 
 static void wait_buttons(int timeout_ms)
 {
-    muse_gpio_buttons_wait((muse_gpio_button_t *const[]){ &s_talk }, 1, timeout_ms);
+    enum { TOUCH_POLL_MS = 200 };
+    int left = timeout_ms;
+    while (left > 0) {
+        int slice = left > TOUCH_POLL_MS ? TOUCH_POLL_MS : left;
+        muse_gpio_buttons_wait((muse_gpio_button_t *const[]){ &s_talk }, 1, slice);
+        if (!muse_state_asleep()) {
+            return;
+        }
+        /* FT6336 has no INT pin on this board: poll TD_STATUS over I2C while
+         * asleep so tapping the screen wakes even if the BOOT switch is dead. */
+        uint8_t count = 0;
+        if (touch_read_regs(TOUCH_REG_TD_STATUS, &count, 1) == ESP_OK) {
+            if ((count & 0x0F) == 0) {
+                s_touch_idle_seen = true;
+            } else if (s_touch_idle_seen) {
+                /* Wait briefly for lift so the wake tap doesn't click UI underneath. */
+                for (int i = 0; i < 14; i++) {
+                    vTaskDelay(pdMS_TO_TICKS(30));
+                    if (touch_read_regs(TOUCH_REG_TD_STATUS, &count, 1) != ESP_OK ||
+                        (count & 0x0F) == 0) {
+                        break;
+                    }
+                }
+                ESP_LOGI(TAG, "touch wake");
+                muse_state_set_asleep(false);
+                return;
+            }
+        }
+        left -= slice;
+    }
 }
 
 /* ES8311 plays, ES7210 records, over one duplex I2S bus. The amp's
